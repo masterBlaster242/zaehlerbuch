@@ -36,7 +36,7 @@
 <label for="val">Zählerstand</label><div class="vrow"><input id="val" class="v" inputmode="decimal" autocomplete="off"><span id="unit"></span></div>
 <div id="abox" hidden><label for="va">Wert „A“, Endstand <span id="ay"></span></label><canvas id="astrip"></canvas><input id="va" inputmode="decimal" autocomplete="off"><p id="amsg" role="status"></p></div>
 <div id="swap" class="sw"><p>Zähler getauscht?</p><div><label for="sa">Alter Zähler, Endstand</label><input id="sa" inputmode="decimal" autocomplete="off"></div><div><label for="sb">Neuer Zähler, Anfang</label><input id="sb" inputmode="decimal" autocomplete="off" placeholder="0"></div></div>
-<label for="rdate">Ablesedatum</label><input type="date" id="rdate"><label for="rnote">Notiz</label><input id="rnote" maxlength="200" autocomplete="off">
+<label for="rdate">Ablesedatum</label><div class="vrow"><input type="date" id="rdate"></div><label for="rnote">Notiz</label><input id="rnote" maxlength="200" autocomplete="off">
 <div class="btns"><p id="chk" role="status"></p><button class="p" data-c="save">Speichern</button><button data-c="again">Neues Foto</button></div></div></div></div></dialog>
 <dialog id="det" aria-label="Ablesung"><div id="detin"></div></dialog>
 <input type="file" id="fcam" accept="image/*" capture="environment" hidden><input type="file" id="flib" accept="image/*" multiple hidden><input type="file" id="fbak" accept=".json,application/json" hidden>
