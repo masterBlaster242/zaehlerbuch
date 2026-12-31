@@ -316,20 +316,50 @@ function whatIs(im, { frame, n = 8, dec = 3, lcd, at }) {
 
 /* Ein Bild aus dem laufenden Kamerabild: schnell statt gründlich, die Sicherheit kommt aus mehreren Bildern.
    lcd: bekannt oder undefined, at: Lage im vorigen Bild, want: {nr, year} */
-function scan(im, { lcd, n = 8, dec = 3, at, want = {}, now, turn = 0, ms = 900 }) { // turn: solange die Art offen ist, abwechselnd nach Anzeige und Zählwerk suchen
+function scan(im, { lcd, n = 8, dec = 3, at, want = {}, now, turn = 0, ms = 900, strict }) { // turn: solange die Art offen ist, abwechselnd nach Anzeige und Zählwerk suchen
   DL = performance.now() + ms; try { let nr = null; const box = { x: 0, y: 0, w: im.width, h: im.height };
-    if (lcd === true || lcd == null && turn % 2 === 0) { const D = displays(im, box, true).slice(0, 3); let top = null;
-      for (const f of D) { let q = null; if (lcd !== true) { q = readNr(im, f, true); if (!q || q.p < .6 || tone(im, f).kind) continue } const mark = lcdMark(im, f), r = lcdVote(im, f, true), w = r.score + (mark ? .5 : 0); if (!top || w > top.w) top = { r, f, q, mark, w }; if (w > 1.35) break }
+    if (lcd === true || lcd == null && turn % 2 === 0) { const D = displays(im, box, true).slice(0, strict === 2 ? 6 : 3); let top = null;
+      for (const f of D) { let q = null; if (strict === 1 && !lcdMark(im, f)) continue; if (lcd !== true || strict) { q = readNr(im, f, true); if (!q || q.p < .6 || tone(im, f).kind) continue } const mark = lcdMark(im, f), r = lcdVote(im, f, true), w = r.score + (mark ? .5 : 0); if (!top || w > top.w) top = { r, f, q, mark, w }; if (w > 1.35) break }
       if (top?.mark && !top.r.digits.length) top.r = lcdVote(im, top.f);
       if (top) { nr = top.q || (want.nr ? readNr(im, top.f, true) : null); return { lcd: true, sure: lcd === true || nr?.p > .8, kind: 'hz', at: { a: top.f.a, b: top.f.b }, digits: top.r.digits, score: top.r.score, mark: top.mark, nr } } return { lcd: null } }
     let r = at ? climb(im, readAt(im, at.a, at.b, n), n, 8) : null; if (!r || r.score < .9) r = readRoll(im, { n, dec, frame: at }); if (!r || r.score < .8) return { lcd: null };
     const q = { a: r.a, b: r.b }; return { lcd: false, sure: lcd === false || r.score > .93, kind: tone(im, q).kind, at: q, digits: r.digits, score: r.score, mark: null, nr: want.nr ? readNr(im, q, false) : null, year: want.year ? readYear(im, q, now || new Date().getFullYear()) : null }
   } finally { DL = Infinity } }
-root.Reader = { scan, readYear, loadNr, readNr, nrLine, tone, identify, lcdMark, lcdSlots, displays, loadModel, readRoll, readLcd, LCD };
+/* ---------- Gedreht eingebaute Geräte ---------- */
+/* Bild drehen, sodass ein um deg (im Uhrzeigersinn) gedrehtes Gerät aufrecht steht */
+function turn(im, deg) {
+  const w = deg * Math.PI / 180, c = Math.cos(w), s = Math.sin(w), W0 = im.width, H0 = im.height, d = im.data, W = Math.round(Math.abs(W0 * c) + Math.abs(H0 * s)), H = Math.round(Math.abs(W0 * s) + Math.abs(H0 * c)), o = new Uint8Array(W * H * 4), t = [0, 0, 0];
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { const u = x - W / 2 + .5, v = y - H / 2 + .5, X = c * u - s * v + W0 / 2 - .5, Y = s * u + c * v + H0 / 2 - .5; if (X < 0 || Y < 0 || X > W0 - 1 || Y > H0 - 1) continue;
+    const a = X | 0, b = Y | 0, e = X - a, f = Y - b, p = (b * W0 + a) * 4, r = a + 1 < W0 ? 4 : 0, q = b + 1 < H0 ? W0 * 4 : 0; for (let k = 0; k < 3; k++) o[i + k] = (d[p + k] * (1 - e) + d[p + r + k] * e) * (1 - f) + (d[p + q + k] * (1 - e) + d[p + q + r + k] * e) * f; o[i + 3] = 255 }
+  return { data: o, width: W, height: H };
+}
+/* Dunkle Bilder aufhellen */
+function lift(im) { const d = im.data, h = new Uint32Array(256); let n = 0; for (let i = 0; i < d.length; i += 164) { h[Math.max(d[i], d[i + 1], d[i + 2])]++; n++ } let t = 0, v = 255; while (v > 0 && (t += h[v]) < n * .03) v--; if (v > 130 || v < 8) return im; const k = Math.min(5, 210 / v), L = new Uint8Array(256).map((_, i) => Math.min(255, i * k)), o = new Uint8Array(d.length); for (let i = 0; i < d.length; i++) o[i] = (i & 3) === 3 ? 255 : L[d[i]]; return { data: o, width: im.width, height: im.height } }
+/* Steht das Rollenzählwerk richtig herum? Rote Nachkommastellen gehören nach rechts, Nullen nach links */
+function upside(im, r) { const D = r.digits, n = D.length; if (r.lcd || n < 6) return 0; const { a, b } = r.at, q = i => reds(im, a, b, n, i), l = Math.min(q(0), q(1), q(2)), e = Math.min(q(n - 1), q(n - 2), q(n - 3)), z = L => { let c = 0; while (c < 3 && L[c].d === 0) c++; return c };
+  return (e > .3 && l < e * .45 ? .2 : l > .3 && e < l * .45 ? -.2 : 0) + .02 * (z(D) - z([...D].reverse())) }
+const TURNS = [90, 270, 180, 30, 330, 90, 270, 60, 300, 90, 270, 120, 240, 150, 210], fits = r => r && r.lcd != null && r.digits?.length > 0 && (!r.lcd || !!r.mark || r.nr?.p > .6) && r.digits.every(d => d.d != null);
+/* Sucht die Drehung: zuerst aufrecht wie bisher, sonst weiter ab Nummer i. Sicher ist die Richtung, wenn an der erwarteten Stelle die Gerätenummer steht.
+   Ohne Nummer (weak) entscheidet der Aufrufer erst nach mehreren Bildern. */
+function find(im, { i = 0, ms = 500, ...o }) {
+  const t0 = performance.now(), still = o.turn == null, L = still ? [...new Set(TURNS)] : TURNS, // still: Einzelfoto
+    look = (deg, tn = o.turn) => { const g = deg ? turn(im, deg) : im, r = scan(g, { ...o, turn: tn, at: null, want: { nr: true, year: o.want?.year }, ms: 1500, strict: deg ? still ? 2 : 1 : 0 }); if (fits(r)) r.up = r.score + upside(g, r); return r };
+  const res = (r, deg, lock) => { const { a, b } = r.at, off = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI; return { r, lock, weak: !lock, rot: deg ? Math.round(deg + off + 360) % 360 : 0 } }, ok = r => r.nr && r.nr.p >= .6;
+  let r0, weak = null; for (const tn of o.lcd == null && o.turn == null ? [0, 1] : [o.turn]) { r0 = look(0, tn); if (fits(r0)) { weak = res(r0, 0, ok(r0)); if (weak.lock) return weak; const q = look(180, tn); if (fits(q) && (q.nr || !r0.nr && q.up > r0.up + .02)) { const e = res(q, 180, ok(q)); if (e.lock) return { ...e, i }; if (q.nr || !r0.nr) weak = e } } }
+  if (weak && !still) return { ...weak, i }; // auf der Seite liegend passt nie etwas, also gilt aufrecht oder kopfstehend
+  // Ein Fund ohne Nummer wird mit genauer Drehung wiederholt und mit dem Kopfstand verglichen
+  const test = (deg, tn) => { const r = look(deg, tn); if (!fits(r)) return null; if (ok(r)) return res(r, deg, true); let k = res(r, deg, false); if (r.nr) return k;
+    const op = look((deg + 180) % 360, tn); if (fits(op) && (op.nr || op.up > r.up)) k = res(op, (deg + 180) % 360, ok(op)); if (k.lock) return k; if (Math.abs(k.rot - deg) % 180 > 4) { const x = look(k.rot, tn); if (fits(x) && ok(x)) return res(x, k.rot, true) } return k };
+  const add = k => { if (k && (!weak || +!!k.r.nr > +!!weak.r.nr || !weak.r.nr === !k.r.nr && k.r.up > weak.r.up + .05)) weak = k };
+  if (still) for (const tn of o.lcd == null ? [1, 0] : [0]) for (const deg of L) { if (performance.now() - t0 > ms) break; const k = test(deg, tn); if (k?.lock) return k; add(k) }
+  else for (let n = 0; n < L.length; n++) { if (n && performance.now() - t0 > ms) break; const deg = L[i]; i = (i + 1) % L.length; for (const tn of o.lcd == null ? [1, 0] : [0]) { const k = test(deg, tn); if (k?.lock) return { ...k, i }; add(k) } }
+  return { r: weak?.r || r0, ...weak, i };
+}
+root.Reader = { find, turn, lift, scan, readYear, loadNr, readNr, nrLine, tone, identify, lcdMark, lcdSlots, displays, loadModel, readRoll, readLcd, LCD };
 if (typeof WorkerGlobalScope !== 'undefined') {
   const ready = fetch('model.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadModel);
   let nrReady; const nrLoad = () => nrReady ??= fetch('nummer.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadNr).catch(e => { nrReady = null; throw e });
-  onmessage = async e => { const { id, im, lcd, nr, live, ...o } = e.data; try { if (live) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: scan(im, { lcd, ...o }) }); return } if (nr) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: identify(im, { lcd, ...o }) }); return } if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
+  onmessage = async e => { const { id, im: raw, lcd, nr, live, seek, ...o } = e.data, im = lift(raw); try { if (seek) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: find(im, { lcd, ...o }) }); return } if (live) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: scan(im, { lcd, ...o }) }); return } if (nr) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: identify(im, { lcd, ...o }) }); return } if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
 }
 if (typeof module !== 'undefined') module.exports = root.Reader;
 })(typeof self !== 'undefined' ? self : globalThis);
