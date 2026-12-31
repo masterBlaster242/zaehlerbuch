@@ -28,13 +28,13 @@
 </main>
 <dialog id="cap" aria-label="Zählerstand erfassen"><div class="cap"><div class="capbar"><select id="cm" aria-label="Zähler"></select><button data-c="close">Schließen</button></div>
 <div id="live"><video id="vid" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
-<div id="livebar" class="btns"><p id="hint" role="status"></p><button class="p" data-c="shot">Foto aufnehmen</button><button data-c="torch" hidden>Licht</button><button data-c="file">Foto auswählen</button><button data-c="hand">Von Hand</button></div>
+<div id="livebar" class="btns"><p id="hint" role="status"></p><button class="p" data-c="shot">Foto aufnehmen</button><button data-c="torch" aria-pressed="false" hidden>Licht einschalten</button><button data-c="file">Foto auswählen</button><button data-c="hand">Von Hand</button></div>
 <div id="rev"><div id="photo"><canvas id="cv"></canvas><button data-c="zoom">Ganzes Foto</button></div>
 <div id="side"><p id="rmsg" role="status"></p><div id="stripbox"><canvas id="strip"></canvas><div id="digs"></div></div>
 <label for="val">Zählerstand</label><div class="vrow"><input id="val" class="v" inputmode="decimal" autocomplete="off"><span id="unit"></span></div>
 <div id="swap" class="sw"><p>Zähler getauscht?</p><div><label for="sa">Alter Zähler, Endstand</label><input id="sa" inputmode="decimal" autocomplete="off"></div><div><label for="sb">Neuer Zähler, Anfang</label><input id="sb" inputmode="decimal" autocomplete="off" placeholder="0"></div></div>
-<p id="chk" role="status"></p><label for="rdate">Ablesedatum</label><input type="date" id="rdate"><label for="rnote">Notiz</label><input id="rnote" maxlength="200" autocomplete="off">
-<div class="btns"><button class="p" data-c="save">Speichern</button><button data-c="again">Neues Foto</button></div></div></div></div></dialog>
+<label for="rdate">Ablesedatum</label><input type="date" id="rdate"><label for="rnote">Notiz</label><input id="rnote" maxlength="200" autocomplete="off">
+<div class="btns"><p id="chk" role="status"></p><button class="p" data-c="save">Speichern</button><button data-c="again">Neues Foto</button></div></div></div></div></dialog>
 <dialog id="det" aria-label="Ablesung"><div id="detin"></div></dialog>
 <input type="file" id="fcam" accept="image/*" capture="environment" hidden><input type="file" id="flib" accept="image/*" multiple hidden><input type="file" id="fbak" accept=".json,application/json" hidden>
 <div id="toast" role="status" hidden></div><div id="print"></div>

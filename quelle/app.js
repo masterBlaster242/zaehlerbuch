@@ -63,8 +63,16 @@ async function camera() { const h = $('hint'); $('hint').textContent = tip();
   if (C.stream?.getVideoTracks()[0]?.readyState === 'live') return; const no = t => { C.stream = null; $('vid').srcObject = null; h.textContent = t; document.querySelector('[data-c=torch]').hidden = true };
   if (!navigator.mediaDevices?.getUserMedia) return no('Kein Livebild möglich. „Foto aufnehmen“ öffnet die Kamera.');
   try { const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-    if (!$('cap').open || C.view !== 'live') { s.getTracks().forEach(t => t.stop()); return } C.stream = s; $('vid').srcObject = s; await $('vid').play().catch(() => { }); document.querySelector('[data-c=torch]').hidden = !s.getVideoTracks()[0].getCapabilities?.().torch; C.torch = false }
+    if (!$('cap').open || C.view !== 'live') { s.getTracks().forEach(t => t.stop()); return } C.stream = s; $('vid').srcObject = s; await $('vid').play().catch(() => { }); lamp(s) }
   catch (e) { no(e.name === 'NotAllowedError' ? 'Die Kamera ist nicht freigegeben. „Foto aufnehmen“ öffnet stattdessen die Kamera des Geräts.' : 'Kein Livebild möglich. „Foto aufnehmen“ öffnet die Kamera.') } }
+/* Kameralicht: Safari meldet die Fähigkeit manchmal erst kurz nach dem Start. Den Zustand merkt sich die App selbst,
+   weil getSettings() in iOS 18 den vorherigen Wert liefert. Die Wahl gilt auch für die nächsten Zähler. */
+const lampBtn = document.querySelector('[data-c=torch]'), lampOn = () => { try { return localStorage.licht === '1' } catch { return false } };
+function lampText(on) { lampBtn.textContent = on ? 'Licht ausschalten' : 'Licht einschalten'; lampBtn.setAttribute('aria-pressed', on) }
+async function lamp(s) { const t = s.getVideoTracks()[0]; lampBtn.hidden = true; C.torch = false; lampText(false);
+  for (const ms of [0, 300, 900]) { if (ms) await new Promise(f => setTimeout(f, ms)); if (C.stream !== s) return; if (t.getCapabilities?.().torch) { lampBtn.hidden = false; if (lampOn()) await light(true); return } } }
+async function light(on) { const s = C.stream; if (!s) return; try { await s.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); if (C.stream !== s) return; C.torch = on; lampText(on); return true }
+  catch { if (C.stream === s) $('hint').textContent = 'Das Licht lässt sich hier nicht schalten. Tippe auf „Foto auswählen“ und nimm das Foto dort mit Blitz auf.' } }
 function stop() { C.stream?.getTracks().forEach(t => t.stop()); C.stream = null; $('vid').srcObject = null }
 const tip = () => lcd(C.m) ? 'Taste am Gerät drücken, dann die Anzeige in den Rahmen nehmen. Es zählt der Wert ohne „A“.' : 'Zählwerk gerade in den Rahmen nehmen, die Ziffern in die Felder.';
 /* Rahmen im Livebild: Breite relativ zum sichtbaren Ausschnitt */
@@ -90,7 +98,7 @@ async function fromFile(file, guess) { let c; const d = exif(await file.slice(0,
 function next() { const q = C.queue.shift(); if (q) return fromFile(q, true); closeCap() }
 $('fcam').onchange = e => { const q = e.target.files[0]; e.target.value = ''; if (q) fromFile(q) };
 $('flib').onchange = e => { const L = [...e.target.files]; e.target.value = ''; if (!L.length) return; if (C.lib || L.length > 1) { C.lib = 0; C.queue = L; C.m = null; C.batch = true; next() } else fromFile(L[0]) };
-async function review(c, frame, manual) { C.img = c; C.fr = frame; C.res = null; C.zoom = false; view('rev'); $('photo').hidden = !c; $('stripbox').hidden = true; $('rev').classList.toggle('nophoto', !c); $('unit').textContent = K[C.m.kind].u;
+async function review(c, frame, manual) { C.img = c; C.fr = frame; C.res = null; C.zoom = false; view('rev'); $('rev').scrollTop = 0; $('photo').hidden = !c; $('stripbox').hidden = true; $('rev').classList.toggle('nophoto', !c); $('unit').textContent = K[C.m.kind].u;
   for (const i of ['val', 'sa', 'sb', 'rnote']) $(i).value = ''; $('rdate').max = today(); $('rdate').value = C.edit?.date || C.date || cur(); $('rmsg').textContent = c ? 'Foto wird gelesen …' : tipHand(); chk(); if (c) { paint(); await recog(manual) } else $('val').focus() }
 const tipHand = () => 'Trage den Stand ein, den du am Gerät abliest.';
 let run = 0;
@@ -134,7 +142,7 @@ async function save() { const x = test(), i = input(); if (!x || x.err) return; 
   catch (e) { S.meta.open = Math.max(0, S.meta.open - 1); btn.disabled = false; $('chk').textContent = e?.name === 'QuotaExceededError' ? 'Nicht gespeichert: Der Speicher des Geräts ist voll.' : 'Nicht gespeichert, bitte noch einmal versuchen.' } }
 function closeCap() { run++; stop(); C.img = C.res = C.edit = null; C.queue = []; if ($('cap').open) $('cap').close(); draw() }
 $('cap').addEventListener('cancel', e => { e.preventDefault(); closeCap() });
-$('cap').onclick = async e => { const a = e.target.dataset.c; if (!a) return; if (a === 'close') closeCap(); if (a === 'shot') shot(); if (a === 'file') $('flib').click(); if (a === 'hand') { stop(); review(null) } if (a === 'save') save(); if (a === 'zoom') { C.zoom = !C.zoom; paint() } if (a === 'again') { if (C.edit) { C.edit = null } capture(C.m, true) } if (a === 'torch') { try { C.torch = !C.torch; await C.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: C.torch }] }) } catch { } } };
+$('cap').onclick = async e => { const a = e.target.dataset.c; if (!a) return; if (a === 'close') closeCap(); if (a === 'shot') shot(); if (a === 'file') $('flib').click(); if (a === 'hand') { stop(); review(null) } if (a === 'save') save(); if (a === 'zoom') { C.zoom = !C.zoom; paint() } if (a === 'again') { if (C.edit) { C.edit = null } capture(C.m, true) } if (a === 'torch') { const on = !C.torch; if (await light(on)) try { localStorage.licht = on ? '1' : '0' } catch { } } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else if ($('cap').open && C.view === 'live') camera().then(overlay) });
 
 // ---------- Einzelne Ablesung ----------
