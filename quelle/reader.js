@@ -1,0 +1,194 @@
+/* Liest Zählerstände aus einem Foto. Läuft vollständig auf dem Gerät.
+   Rollenzählwerk: neuronales Netz aus "meter-digits-recognizer" (Ardi Loot, MIT-Lizenz).
+   LCD-Anzeige: eigene Auswertung der sieben Segmente. */
+(function (root) {
+'use strict';
+const W = 20, H = 32, CH = [3, 32, 32, 64, 64, 128, 128], NONE = 10;
+let net = null;
+
+function half(h) { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return s * (e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * f / 1024) }
+/* model.bin: float16, je Schicht Gewichte [3*3][ein][aus], Bias; zuletzt fc [ein][11], Bias */
+function loadModel(buf) {
+  const u = new Uint16Array(buf), all = new Float32Array(u.length); for (let i = 0; i < u.length; i++) all[i] = half(u[i]);
+  let p = 0; const take = n => all.subarray(p, p += n); net = { c: [] };
+  for (let i = 0; i < 6; i++) net.c.push([take(9 * CH[i] * CH[i + 1]), take(CH[i + 1])]);
+  net.fw = take(1024 * 11); net.fb = take(11);
+  if (p !== all.length) { net = null; throw Error('Modell beschädigt') }
+}
+function conv(x, h, w, ci, co, wt, bias) {
+  const y = new Float32Array(h * w * co);
+  for (let i = 0; i < y.length; i += co) y.set(bias, i);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) for (let k = 0; k < ci; k++) {
+    const v = x[(r * w + c) * ci + k]; if (v === 0) continue;
+    for (let a = 0; a < 3; a++) { const R = r + 1 - a; if (R < 0 || R >= h) continue;
+      for (let b = 0; b < 3; b++) { const C = c + 1 - b; if (C < 0 || C >= w) continue;
+        let o = (R * w + C) * co, q = ((a * 3 + b) * ci + k) * co; for (const e = o + co; o < e; o++, q++) y[o] += v * wt[q] } } }
+  for (let i = 0; i < y.length; i++) if (y[i] < 0) y[i] = 0;
+  return y;
+}
+function pool(x, h, w, c) {
+  const H2 = h >> 1, W2 = w >> 1, y = new Float32Array(H2 * W2 * c);
+  for (let r = 0; r < H2; r++) for (let q = 0; q < W2; q++) for (let k = 0; k < c; k++) { const i = (2 * r * w + 2 * q) * c + k;
+    y[(r * W2 + q) * c + k] = Math.max(x[i], x[i + c], x[i + w * c], x[i + w * c + c]) }
+  return y;
+}
+function classify(x) {
+  let h = H, w = W;
+  for (let i = 0; i < 6; i++) { x = conv(x, h, w, CH[i], CH[i + 1], net.c[i][0], net.c[i][1]); if (i & 1) { x = pool(x, h, w, CH[i + 1]); h >>= 1; w >>= 1 } }
+  const o = Array.from(net.fb); // Reihenfolge des Trainings: Kanal, Zeile, Spalte
+  for (let k = 0; k < 128; k++) for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) { const v = x[(r * 2 + c) * 128 + k]; if (v) for (let j = 0, q = (k * 8 + r * 2 + c) * 11; j < 11; j++) o[j] += v * net.fw[q + j] }
+  const m = Math.max(...o), e = o.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b); return e.map(v => v / s);
+}
+
+/* ---------- Geometrie ---------- */
+/* Bild: {data: RGBA, width, height}. Rahmen: a = Mitte erste Ziffer, b = Mitte letzte Ziffer */
+function sample(im, X, Y, out, i) {
+  X = Math.min(Math.max(X, 0), im.width - 1.001); Y = Math.min(Math.max(Y, 0), im.height - 1.001);
+  const x = X | 0, y = Y | 0, fx = X - x, fy = Y - y, d = im.data, p = (y * im.width + x) * 4, q = p + im.width * 4;
+  for (let k = 0; k < 3; k++) { const s = 2 - k; // BGR
+    out[i + k] = ((d[p + s] * (1 - fx) + d[p + 4 + s] * fx) * (1 - fy) + (d[q + s] * (1 - fx) + d[q + 4 + s] * fx) * fy) / 255 }
+}
+function cell(im, a, b, n, i, wr = .78, asp = 1.35) {
+  const dx = (b.x - a.x) / (n - 1), dy = (b.y - a.y) / (n - 1), x = new Float32Array(H * W * 3), cx = a.x + dx * i, cy = a.y + dy * i;
+  const ss = Math.hypot(dx, dy) * asp / H > 1.8 ? 2 : 1, t = new Float32Array(3); // bei großen Ziffern mitteln
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) for (let s = 0; s < ss * ss; s++) {
+    const u = ((c + (s % ss + .5) / ss) / W - .5) * wr, v = ((r + ((s / ss | 0) + .5) / ss) / H - .5) * asp;
+    sample(im, cx + dx * u - dy * v, cy + dy * u + dx * v, t, 0); const o = (r * W + c) * 3; for (let k = 0; k < 3; k++) x[o + k] += t[k] / ss / ss }
+  return x;
+}
+const best = p => { let j = 0; for (let i = 1; i < 11; i++) if (p[i] > p[j]) j = i; return j };
+function readAt(im, a, b, n) {
+  const P = []; for (let i = 0; i < n; i++) P.push(classify(cell(im, a, b, n, i)));
+  const digits = P.map(p => { const j = best(p); return { d: j === NONE ? null : j, p: p[j] } });
+  return { a, b, digits, score: P.reduce((s, p) => s + Math.max(...p.slice(0, 10)), 0) / n };
+}
+
+/* ---------- Zählwerk im Foto suchen: helle Ziffern auf dunklem Grund, gleich hoch, gleicher Abstand ---------- */
+function gray(im, box, max) {
+  const s = Math.min(1, max / Math.max(box.w, box.h)), w = Math.max(8, box.w * s | 0), h = Math.max(8, box.h * s | 0), g = new Float32Array(w * h), n = Math.max(1, Math.round(1 / s));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let t = 0, c = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const X = Math.min(im.width - 1, Math.max(0, box.x + (x + (i + .5) / n) / s | 0)), Y = Math.min(im.height - 1, Math.max(0, box.y + (y + (j + .5) / n) / s | 0)), p = (Y * im.width + X) * 4; t += .3 * im.data[p] + .59 * im.data[p + 1] + .11 * im.data[p + 2]; c++ }
+    g[y * w + x] = t / c }
+  return { g, w, h, s, box };
+}
+function integral(g, w, h) { const I = new Float64Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) { let r = 0; for (let x = 0; x < w; x++) { r += g[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + r } } return I }
+function mean(I, w, h, x, y, r, ry = r) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1), y0 = Math.max(0, y - ry), y1 = Math.min(h, y + ry + 1), q = w + 1; return (I[y1 * q + x1] - I[y0 * q + x1] - I[y1 * q + x0] + I[y0 * q + x0]) / ((x1 - x0) * (y1 - y0)) }
+function comps(mask, w, h) {
+  const seen = new Uint8Array(w * h), out = [], st = [];
+  for (let i = 0; i < mask.length; i++) if (mask[i] && !seen[i]) { let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0; const px = []; seen[i] = 1; st.push(i);
+    while (st.length) { const p = st.pop(), x = p % w, y = p / w | 0; n++; px.push(p); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let b = Math.max(0, y - 1); b <= Math.min(h - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(w - 1, x + 1); a++) { const q = b * w + a; if (mask[q] && !seen[q]) { seen[q] = 1; st.push(q) } } }
+    out.push({ px, x0, x1, y0, y1, n, w: x1 - x0 + 1, h: y1 - y0 + 1, x: (x0 + x1) / 2, y: (y0 + y1) / 2 }) }
+  return out;
+}
+function rows(G, n) {
+  const { g, w, h } = G, I = integral(g, w, h), C = [];
+  for (const r of [9, 18, 32]) for (const k of [1.22, 1.5]) {
+    const m = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = mean(I, w, h, x, y, r); m[y * w + x] = g[y * w + x] > a * k + 6 ? 1 : 0 }
+    const L = comps(m, w, h).filter(c => c.h >= 11 && c.h <= 130 && c.h / c.w >= 1.05 && c.h / c.w <= 9 && c.h < r * 5);
+    for (const a of L) for (const b of L) { const dx = b.x - a.x, dy = b.y - a.y, p = Math.hypot(dx, dy); if (dx <= 0 || Math.abs(dy) > dx * .35 || p < a.h * .6 || p > a.h * 1.9 || Math.abs(a.h - b.h) > a.h * .2) continue;
+      const hit = []; for (let i = -n + 1; i < n; i++) { const X = a.x + dx * i, Y = a.y + dy * i, t = L.find(c => Math.abs(c.x - X) < p * (.14 + .02 * Math.abs(i)) && Math.abs(c.y - Y) < p * (.16 + .04 * Math.abs(i)) && Math.abs(c.h - a.h) < a.h * .28); if (t) hit.push([i, t]) }
+      if (hit.length < Math.min(4, n)) continue;
+      // Ausgleichsgerade durch alle Treffer
+      const N = hit.length, mi = hit.reduce((s, q) => s + q[0], 0) / N, mx = hit.reduce((s, q) => s + q[1].x, 0) / N, my = hit.reduce((s, q) => s + q[1].y, 0) / N, v = hit.reduce((s, q) => s + (q[0] - mi) ** 2, 0) || 1;
+      C.push({ N, sx: hit.reduce((s, q) => s + (q[0] - mi) * (q[1].x - mx), 0) / v, sy: hit.reduce((s, q) => s + (q[0] - mi) * (q[1].y - my), 0) / v, mi, mx, my, lo: hit[0][0], hi: hit[N - 1][0] }) } }
+  C.sort((a, b) => b.N - a.N); const out = [];
+  for (const c of C) { if (out.some(o => Math.abs((o.mx - o.sx * o.mi) - (c.mx - c.sx * c.mi)) % c.sx < c.sx * .15 && Math.abs(o.my - c.my) < c.sx * .5 && Math.abs(o.sx - c.sx) < c.sx * .06)) continue; out.push(c); if (out.length > 4) break }
+  return out;
+}
+function search(im, n, box) {
+  const G = gray(im, box, 1100), to = (c, i) => ({ x: (c.mx + c.sx * (i - c.mi)) / G.s + box.x, y: (c.my + c.sy * (i - c.mi)) / G.s + box.y }), all = [];
+  for (const c of rows(G, n)) { const memo = {}, at = i => memo[i] ??= Math.max(...classify(cell(im, to(c, i), to(c, i + n - 1), n, 0)).slice(0, 10));
+    for (let s = c.hi - n; s <= c.lo + 1; s++) { const a = to(c, s), b = to(c, s + n - 1); if (a.x < 0 || b.x > im.width) continue;
+      let t = 0; for (let i = 0; i < n; i++) t += at(s + i); all.push({ t: t / n, a, b }) }
+    if (all.some(q => q.t > .97)) break }
+  all.sort((p, q) => q.t - p.t); if (!all.length || all[0].t < .6) return null;
+  // Bei knappem Ergebnis auch um eine Stelle versetzte Rahmen verfeinern
+  let top = null; for (const q of all.slice(0, all[0].t > .97 ? 1 : 3)) { let r = climb(im, readAt(im, q.a, q.b, n), n, 10);
+    if (r.score < .97) for (const k of [1, -1]) { const x = (r.b.x - r.a.x) / (n - 1) * k, y = (r.b.y - r.a.y) / (n - 1) * k, m = readAt(im, { x: r.a.x + x, y: r.a.y + y }, { x: r.b.x + x, y: r.b.y + y }, n); if (m.score > r.score) { r = m; break } }
+    if (!top || r.score > top.score) top = r; if (top.score > .97) break }
+  return top.score > .72 ? top : null;
+}
+/* Rahmen in kleinen Schritten verbessern */
+function climb(im, r, n, left = 26) {
+  const cur = { r, st: .22 };
+  while (left > 0 && cur.r.score < .97 && cur.st > .04) { const { a, b } = cur.r, p = Math.hypot(b.x - a.x, b.y - a.y) / (n - 1), d = p * cur.st; let hit = null;
+    for (const [ax, ay, bx, by] of [[0, 1, 0, 1], [0, -1, 0, -1], [1, 0, 1, 0], [-1, 0, -1, 0], [-1, 0, 1, 0], [1, 0, -1, 0], [0, 1, 0, -1], [0, -1, 0, 1]]) { if (left-- <= 0) break;
+      const t = readAt(im, { x: a.x + ax * d, y: a.y + ay * d }, { x: b.x + bx * d, y: b.y + by * d }, n); if (t.score > (hit || cur.r).score + .004) hit = t }
+    if (hit) cur.r = hit; else cur.st /= 2 }
+  return cur.r;
+}
+function readRoll(im, { n, frame, manual }) {
+  if (manual) return climb(im, readAt(im, frame.a, frame.b, n), n);
+  if (frame) { const p = Math.hypot(frame.b.x - frame.a.x, frame.b.y - frame.a.y) / (n - 1), x = Math.max(0, frame.a.x - p * 2 | 0), y = Math.max(0, Math.min(frame.a.y, frame.b.y) - p * 2.5 | 0),
+      box = { x, y, w: Math.min(im.width - x, p * (n + 3) | 0), h: Math.min(im.height - y, p * 5 | 0) }; const r = search(im, n, box); if (r) return climb(im, r, n) }
+  const r = search(im, n, { x: 0, y: 0, w: im.width, h: im.height }); if (r) return climb(im, r, n);
+  return frame ? climb(im, readAt(im, frame.a, frame.b, n), n) : null;
+}
+
+/* ---------- LCD: dunkle Segmente auf hellem Grund. a/b = Mitte des linken/rechten Rands der Anzeige ---------- */
+const SEG = { 0x77: '0', 0x24: '1', 0x5d: '2', 0x6d: '3', 0x2e: '4', 0x6b: '5', 0x7b: '6', 0x25: '7', 0x27: '7', 0x7f: '8', 0x6f: '9', 0x3f: 'A', 0x7a: '6', 0x2f: '9' };
+// Bits: 1 oben, 2 links oben, 4 rechts oben, 8 Mitte, 16 links unten, 32 rechts unten, 64 unten
+function lcdTry(im, a, b, cuts) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y), hh = 100, ww = Math.round(hh / LCD), ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, g = new Float32Array(ww * hh), t = new Float32Array(3), k = len / ww;
+  for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { let s = 0; const q = Math.max(1, Math.min(3, Math.round(k)));
+    for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) { const u = (x + (i + .5) / q) * k, v = (y + (j + .5) / q - hh / 2) * k; sample(im, a.x + ux * u - uy * v, a.y + uy * u + ux * v, t, 0); s += t[0] * .11 + t[1] * .59 + t[2] * .3 } g[y * ww + x] = s / q / q }
+    // Dünne dunkle Striche hervorheben: Schließung (Maximum, dann Minimum) gegen das Bild
+  const ext = (src, r, F) => { const t = new Float32Array(src.length), o = new Float32Array(src.length);
+    for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { let v = src[y * ww + x]; for (let i = Math.max(0, x - r); i <= Math.min(ww - 1, x + r); i++) v = F(v, src[y * ww + i]); t[y * ww + x] = v }
+    for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { let v = t[y * ww + x]; for (let i = Math.max(0, y - r); i <= Math.min(hh - 1, y + r); i++) v = F(v, t[i * ww + x]); o[y * ww + x] = v } return o };
+  const cl = ext(ext(g, 6, Math.max), 6, Math.min), rel = g.map((v, i) => (cl[i] - v) / (cl[i] + .02)), mid = [];
+  for (let y = hh * .3 | 0; y < hh * .7; y++) for (let x = ww * .08 | 0; x < ww * .92; x++) mid.push(rel[y * ww + x]); mid.sort((p, q) => p - q);
+  const hi = mid[mid.length * .985 | 0]; if (hi < .14) return [];
+  return cuts.map(k => segments(rel, hi * k, ww, hh));
+}
+function segments(rel, th, ww, hh) {
+  const m = new Uint8Array(ww * hh); for (let i = 0; i < m.length; i++) m[i] = rel[i] > th ? 1 : 0;
+  // Rand der Anzeige und Flecken entfernen
+  const drop = c => c.n < 14 || c.x0 <= 1 || c.x1 >= ww - 2 || c.y0 <= 1 || c.y1 >= hh - 2 || c.w > hh * .75 || c.h > hh * .8 || c.y0 > hh * .75 || c.y1 < hh * .25;
+  for (const c of comps(m, ww, hh)) if (drop(c)) for (const i of c.px) m[i] = 0;
+  const digits = [], sum = (x, p, q) => { let s = 0; for (let y = p; y <= q; y++) s += m[y * ww + x]; return s };
+  const spans = (p, q, gap) => { const o = []; for (let x = 0; x < ww; x++) if (sum(x, p, q)) { const l = o.at(-1); if (l && x - l[1] <= gap) l[1] = x; else o.push([x, x]) } return o };
+  // Zeile der Ziffern: Oberkante und Unterkante, auf die sich die meisten Spalten einigen
+  const V = spans(0, hh - 1, 1).map(([x0, x1]) => { let p = hh, q = 0; for (let y = 0; y < hh; y++) for (let x = x0; x <= x1; x++) if (m[y * ww + x]) { if (y < p) p = y; q = y } return { x0, x1, p, q, h: q - p + 1 } }).filter(v => v.h > 22);
+  let T = null; for (const v of V) { const s = V.filter(u => Math.abs(u.p - v.p) < v.h * .2 && Math.abs(u.q - v.q) < v.h * .2); if (!T || s.length > T.s.length || s.length === T.s.length && v.h > T.v.h) T = { v, s } }
+  if (!T) return digits;
+  const top = Math.min(...T.s.map(u => u.p)), bot = Math.max(...T.s.map(u => u.q)), dh = bot - top + 1, L = Math.min(...T.s.map(u => u.x0)), M = Math.max(...T.s.map(u => u.x1));
+  const R = spans(top, bot, Math.max(1, dh * .05)).filter(r => r[1] >= L - dh * .1 && r[0] <= M + dh * .1), col = Array.from({ length: ww }, (_, x) => sum(x, top, bot));
+  for (const [x0, x1] of R) { const w = x1 - x0 + 1; let s = 0; for (let x = x0; x <= x1; x++) s += col[x]; if (s < dh * .12) continue;
+    if (w > dh * .85) { digits.push({ d: null, p: 0 }); continue }
+    if (w < dh * .32) { const yy = []; for (let y = top; y <= bot; y++) for (let x = x0; x <= x1; x++) if (m[y * ww + x]) yy.push(y); if (yy.length && Math.max(...yy) - Math.min(...yy) > dh * .7) digits.push({ d: '1', p: .93 }); continue }
+    const f = (u0, u1, v0, v1, ver) => { // Anteil der Linien quer zum Segment, die Tinte treffen
+      const X0 = Math.round(x0 + u0 * (w - 1)), X1 = Math.round(x0 + u1 * (w - 1)), Y0 = Math.round(top + v0 * (dh - 1)), Y1 = Math.round(top + v1 * (dh - 1)); let h = 0, n = 0;
+      if (ver) for (let y = Y0; y <= Y1; y++) { let q = 0; for (let x = X0; x <= X1; x++) q |= m[y * ww + x]; h += q; n++ } else for (let x = X0; x <= X1; x++) { let q = 0; for (let y = Y0; y <= Y1; y++) q |= m[y * ww + x]; h += q; n++ }
+      return h / n };
+    const S = [f(.35, .65, 0, .2), f(0, .34, .2, .36, 1), f(.66, 1, .2, .36, 1), f(.35, .65, .4, .6), f(0, .34, .64, .8, 1), f(.66, 1, .64, .8, 1), f(.35, .65, .8, 1)];
+    let bits = 0; S.forEach((v, i) => { if (v > .5) bits |= 1 << i }); const d = SEG[bits]; digits.push({ d: d ?? null, p: d == null ? 0 : Math.min(.97, Math.min(...S.map(v => Math.abs(v - .5) * 2)) * .5 + .48) }) }
+  // Abstände: Ziffern sitzen in festem Raster, zerfallene Ziffern stünden zu dicht
+  for (let i = 1; i < R.length; i++) if (R[i][1] - R[i - 1][1] < dh * .52) return digits.map(() => ({ d: null, p: 0 }));
+  return digits;
+}
+/* Mehrere Drehungen und Schwellen lesen und abstimmen lassen */
+function readLcd(im, { frame }) {
+  const { a, b } = frame, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, all = []; let seen = 0;
+  for (const deg of [0, -1.5, 1.5, -3, 3, -4.5, 4.5, -6, 6]) { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), t = p => ({ x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c });
+    for (const d of lcdTry(im, t(a), t(b), [.5, .36, .64])) if (d.length) { seen++; if (d.every(q => q.d != null)) all.push(d) } }
+  if (!all.length) return { a, b, digits: [], score: 0, why: seen > 8 ? 'unklar' : 'leer' };
+  const votes = {}; for (const d of all) { const k = d.map(q => q.d).join(''); (votes[k] ??= []).push(d) }
+  const [k, win] = Object.entries(votes).sort((p, q) => q[1].length - p[1].length)[0], n = k.length;
+  if (win.length < 2) return { a, b, digits: [], score: 0, why: 'unklar' };
+  // Sicherheit je Ziffer: Anteil der Lesungen, die dort dasselbe sehen
+  const digits = [...k].map((c, i) => ({ d: c, p: Math.min(.97, all.filter(d => d[d.length - n + i]?.d === c && d.length === n).length / all.length * Math.min(1, .55 + win.length * .12)) }));
+  if (k === '1') digits[0].p = Math.min(.6, digits[0].p); // ein einzelner Strich kann auch eine Spiegelung sein
+  const score = Math.min(...digits.map(d => d.p)); if (score < .42) return { a, b, digits: [], score: 0, why: 'unklar' };
+  return { a, b, digits, score, due: k.includes('A'), why: '' };
+}
+const LCD = .4; // Höhe zu Breite des Rahmens
+
+root.Reader = { loadModel, readRoll, readLcd, LCD };
+if (typeof WorkerGlobalScope !== 'undefined') {
+  const ready = fetch('model.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadModel);
+  onmessage = async e => { const { id, im, lcd, ...o } = e.data; try { if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
+}
+if (typeof module !== 'undefined') module.exports = root.Reader;
+})(typeof self !== 'undefined' ? self : globalThis);

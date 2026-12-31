@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Zählerbuch</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; manifest-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; form-action 'none'; base-uri 'none'">
+<meta name="description" content="Zählerstände für Heizung und Wasser per Foto erfassen und auswerten. Alle Daten bleiben auf dem Gerät.">
+<meta name="referrer" content="no-referrer"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Zählerbuch"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="format-detection" content="telephone=no">
+<meta name="theme-color" media="(prefers-color-scheme:light)" content="#0b63a8"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0c3f69">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="style.css"></head><body>
+<header hidden><div class="in"><h1 id="title"></h1><div id="count"></div><p id="lead"></p></div></header>
+<nav aria-label="Bereiche" hidden><div class="in"><a href="#stand">Stand</a><a href="#ablesen">Ablesen</a><a href="#verlauf">Verlauf</a><a href="#mehr">Mehr</a></div></nav>
+<main class="in">
+<p id="upd" class="note" role="status" hidden></p>
+<p id="install" class="note" hidden></p>
+<section id="s-start" hidden><div><h2>Zählerbuch einrichten</h2><p>Tippe je Raum an, welche Geräte es dort gibt. Namen, Faktoren und Gerätenummern kannst du später unter „Mehr“ ändern.</p></div>
+<div id="rooms"></div><div class="btns"><input id="newroom" maxlength="30" autocomplete="off" placeholder="Weiterer Raum" aria-label="Weiterer Raum"><button id="addroom">Raum hinzufügen</button></div>
+<div class="btns"><button class="p" id="setup" disabled>Einrichten</button><button data-act="restore">Sicherung einlesen</button></div><p id="msg0" role="status"></p></section>
+<section id="s-stand" hidden><div id="unsaved" class="note" hidden></div><div><div class="head"><h2>Verbrauch je Zähler</h2><select id="range" aria-label="Zeitraum"></select></div><p class="dim">Balken: dein Verbrauch. Strich: gleicher Zeitraum im Vorjahr.</p></div><div class="groups" id="groups"></div>
+<div><h2>Jahre im Vergleich</h2><div class="yrs" id="years"></div></div><div><h2>So wird gerechnet</h2><ul id="notes"></ul></div></section>
+<section id="s-ablesen" hidden><div><h2>Zählerstände erfassen</h2><p id="round"></p><div class="btns"><div><label for="date">Ablesedatum</label><input type="date" id="date"></div><button class="p" id="go">Kamera starten</button><button id="lib">Fotos auswählen</button></div><p class="dim">Heizkostenverteiler: Taste am Gerät kurz drücken. Es zählt der Wert ohne „A“.</p></div><div id="list"></div></section>
+<section id="s-verlauf" hidden><div><div class="head"><h2>Verbrauch zwischen Ablesungen</h2><select id="pick" aria-label="Zähler"></select></div><p class="dim">Umgerechnet auf 30 Tage, damit ungleiche Abstände vergleichbar sind.</p><div id="hist"></div></div>
+<div><div class="head"><h2>Alle Ablesungen</h2><button id="report">Protokoll drucken oder als PDF</button></div><div id="log"></div></div></section>
+<section id="s-mehr" hidden>
+<div><h2>Sicherung</h2><p id="binfo"></p><div class="btns"><button class="p" data-act="backup">Sicherung speichern</button><button data-act="restore">Sicherung einlesen</button><button data-act="csv">Tabelle für Excel</button><button data-act="ics">Erinnerung im Kalender</button></div><p id="msgb" role="status"></p></div>
+<div><h2>Zähler</h2><p class="dim">Der Faktor der Heizkostenverteiler steht in der Jahresabrechnung.</p><div id="meters"></div><div class="btns"><button id="addm">Zähler hinzufügen</button></div></div>
+<div><h2>Preise ohne Grundkosten</h2><p class="dim">Sie stehen in der Jahresabrechnung. Ohne Preise zeigt die App nur Mengen.</p><div class="set" id="prices"></div></div>
+<div><h2>Jahresabrechnung</h2><p class="dim">Trage den Verbrauch laut Abrechnung ein, damit der Vorjahresvergleich funktioniert. Bei Heizkostenverteilern zählen die Einheiten, also Anzeige mal Faktor.</p><div class="btns"><div><label for="byear">Jahr</label><input id="byear" inputmode="numeric" maxlength="4" autocomplete="off"></div></div><div class="set" id="bill"></div></div>
+<div><h2>Über die App</h2><p id="about"></p><p class="btns"><a href="LIZENZEN.txt" target="_blank" rel="noopener">Lizenzen</a><button id="wipe">Alle Daten löschen</button></p></div></section>
+</main>
+<dialog id="cap" aria-label="Zählerstand erfassen"><div class="cap"><div class="capbar"><select id="cm" aria-label="Zähler"></select><button data-c="close">Schließen</button></div>
+<div id="live"><video id="vid" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
+<div id="livebar" class="btns"><p id="hint" role="status"></p><button class="p" data-c="shot">Foto aufnehmen</button><button data-c="torch" hidden>Licht</button><button data-c="file">Foto auswählen</button><button data-c="hand">Von Hand</button></div>
+<div id="rev"><div id="photo"><canvas id="cv"></canvas><button data-c="zoom">Ganzes Foto</button></div>
+<div id="side"><p id="rmsg" role="status"></p><div id="stripbox"><canvas id="strip"></canvas><div id="digs"></div></div>
+<label for="val">Zählerstand</label><div class="vrow"><input id="val" class="v" inputmode="decimal" autocomplete="off"><span id="unit"></span></div>
+<div id="swap" class="sw"><p>Zähler getauscht?</p><div><label for="sa">Alter Zähler, Endstand</label><input id="sa" inputmode="decimal" autocomplete="off"></div><div><label for="sb">Neuer Zähler, Anfang</label><input id="sb" inputmode="decimal" autocomplete="off" placeholder="0"></div></div>
+<p id="chk" role="status"></p><label for="rdate">Ablesedatum</label><input type="date" id="rdate"><label for="rnote">Notiz</label><input id="rnote" maxlength="200" autocomplete="off">
+<div class="btns"><button class="p" data-c="save">Speichern</button><button data-c="again">Neues Foto</button></div></div></div></div></dialog>
+<dialog id="det" aria-label="Ablesung"><div id="detin"></div></dialog>
+<input type="file" id="fcam" accept="image/*" capture="environment" hidden><input type="file" id="flib" accept="image/*" multiple hidden><input type="file" id="fbak" accept=".json,application/json" hidden>
+<div id="toast" role="status" hidden></div><div id="print"></div>
+<script src="calc.js"></script><script src="app.js"></script></body></html>
