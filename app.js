@@ -1,5 +1,5 @@
 'use strict'; {
-const VERSION = '1.0-032caa', $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const VERSION = '1.0-03449b', $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const { num, fromDigits, pd, yOf, iso, day } = Calc, LCD = .4;
 const K = { hz: { n: 'Heizung', u: 'Einheiten', c: '--hz' }, ww: { n: 'Warmwasser', u: 'm³', c: '--ww' }, kw: { n: 'Kaltwasser', u: 'm³', c: '--kw' } }, KO = ['kw', 'ww', 'hz'];
 const de = (d, l) => { const [y, m, t] = iso(d).split('-'); return `${t}.${m}.${l ? y : y.slice(2)}` }, today = () => { const t = new Date; return iso(day(t.getFullYear(), t.getMonth() + 1, t.getDate())) };
