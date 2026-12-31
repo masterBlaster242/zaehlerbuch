@@ -140,21 +140,23 @@ function lcdTry(im, a, b, cuts) {
   const cl = ext(ext(g, 6, Math.max), 6, Math.min), rel = g.map((v, i) => (cl[i] - v) / (cl[i] + .02)), mid = [];
   for (let y = hh * .3 | 0; y < hh * .7; y++) for (let x = ww * .08 | 0; x < ww * .92; x++) mid.push(rel[y * ww + x]); mid.sort((p, q) => p - q);
   const hi = mid[mid.length * .985 | 0]; if (hi < .14) return [];
-  return cuts.map(k => segments(rel, hi * k, ww, hh));
+  return cuts.map(k => ({ d: segments(rel, hi * k, ww, hh, .29, 1), s: segments(rel, Math.min(hi * k, .13), ww, hh, 0, .2, 16) }));
 }
-function segments(rel, th, ww, hh) {
+/* u0/u1 = Bereich der Anzeige: links klein die Kennung (A oder 2), rechts der Wert */
+function segments(rel, th, ww, hh, u0, u1, min = 22) {
   const m = new Uint8Array(ww * hh); for (let i = 0; i < m.length; i++) m[i] = rel[i] > th ? 1 : 0;
   // Rand der Anzeige und Flecken entfernen
-  const drop = c => c.n < 14 || c.x0 <= 1 || c.x1 >= ww - 2 || c.y0 <= 1 || c.y1 >= hh - 2 || c.w > hh * .75 || c.h > hh * .8 || c.y0 > hh * .75 || c.y1 < hh * .25;
-  for (const c of comps(m, ww, hh)) if (drop(c)) for (const i of c.px) m[i] = 0;
+  const drop = c => c.n < 14 || c.x0 <= 1 || c.x1 >= ww - 2 || c.y0 <= 1 || c.y1 >= hh - 2 || c.w > hh * .75 || c.h > hh * .8 || c.y0 > hh * .85 || c.y1 < hh * .25;
+  for (const c of comps(m, ww, hh)) if (drop(c) || c.x < u0 * ww || c.x > u1 * ww) for (const i of c.px) m[i] = 0;
   const digits = [], sum = (x, p, q) => { let s = 0; for (let y = p; y <= q; y++) s += m[y * ww + x]; return s };
   const spans = (p, q, gap) => { const o = []; for (let x = 0; x < ww; x++) if (sum(x, p, q)) { const l = o.at(-1); if (l && x - l[1] <= gap) l[1] = x; else o.push([x, x]) } return o };
   // Zeile der Ziffern: Oberkante und Unterkante, auf die sich die meisten Spalten einigen
-  const V = spans(0, hh - 1, 1).map(([x0, x1]) => { let p = hh, q = 0; for (let y = 0; y < hh; y++) for (let x = x0; x <= x1; x++) if (m[y * ww + x]) { if (y < p) p = y; q = y } return { x0, x1, p, q, h: q - p + 1 } }).filter(v => v.h > 22);
+  const V = spans(0, hh - 1, 1).map(([x0, x1]) => { let p = hh, q = 0; for (let y = 0; y < hh; y++) for (let x = x0; x <= x1; x++) if (m[y * ww + x]) { if (y < p) p = y; q = y } return { x0, x1, p, q, h: q - p + 1 } }).filter(v => v.h > min);
   let T = null; for (const v of V) { const s = V.filter(u => Math.abs(u.p - v.p) < v.h * .2 && Math.abs(u.q - v.q) < v.h * .2); if (!T || s.length > T.s.length || s.length === T.s.length && v.h > T.v.h) T = { v, s } }
   if (!T) return digits;
   const top = Math.min(...T.s.map(u => u.p)), bot = Math.max(...T.s.map(u => u.q)), dh = bot - top + 1, L = Math.min(...T.s.map(u => u.x0)), M = Math.max(...T.s.map(u => u.x1));
   const R = spans(top, bot, Math.max(1, dh * .05)).filter(r => r[1] >= L - dh * .1 && r[0] <= M + dh * .1), col = Array.from({ length: ww }, (_, x) => sum(x, top, bot));
+  if (u1 === 1 && R.length && R.at(-1)[1] < ww * .8) return digits; // Der Wert steht immer rechtsbündig
   for (const [x0, x1] of R) { const w = x1 - x0 + 1; let s = 0; for (let x = x0; x <= x1; x++) s += col[x]; if (s < dh * .12) continue;
     if (w > dh * .85) { digits.push({ d: null, p: 0 }); continue }
     if (w < dh * .32) { const yy = []; for (let y = top; y <= bot; y++) for (let x = x0; x <= x1; x++) if (m[y * ww + x]) yy.push(y); if (yy.length && Math.max(...yy) - Math.min(...yy) > dh * .7) digits.push({ d: '1', p: .93 }); continue }
@@ -168,11 +170,33 @@ function segments(rel, th, ww, hh) {
   for (let i = 1; i < R.length; i++) if (R[i][1] - R[i - 1][1] < dh * .52) return digits.map(() => ({ d: null, p: 0 }));
   return digits;
 }
+/* Anzeige suchen: dunkler rechteckiger Rand auf hellem Gehäuse, etwa 2,6-mal so breit wie hoch */
+function displays(im, box) {
+  const { g, w, h, s } = gray(im, box, 1200), I = integral(g, w, h), out = [];
+  for (const r of [14, 30, 60]) for (const k of [.82, .72, .6]) { const m = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = g[y * w + x] < mean(I, w, h, x, y, r) * k ? 1 : 0;
+    for (const c of comps(m, w, h)) { if (c.w < 50 || c.w / c.h < 2 || c.w / c.h > 3.2 || c.x0 < 2 || c.x1 > w - 3) continue;
+      // Rand muss oben, links und rechts fast durchgehend da sein
+      const e = [new Set, new Set, new Set, new Set], tx = c.w * .12, ty = c.h * .25; let ly = 0, ln = 0, ry = 0, rn = 0;
+      for (const p of c.px) { const x = p % w, y = p / w | 0; if (y < c.y0 + ty) e[0].add(x); if (y > c.y1 - ty) e[1].add(x); if (x < c.x0 + tx) { e[2].add(y); ly += y; ln++ } if (x > c.x1 - tx) { e[3].add(y); ry += y; rn++ } }
+      const q = Math.min(Math.max(e[0].size, e[1].size) / c.w, e[2].size / c.h, e[3].size / c.h); if (q < .72) continue;
+      const yl = [...e[2]].reduce((u, v) => u + v, 0) / e[2].size, yr = [...e[3]].reduce((u, v) => u + v, 0) / e[3].size, f = { a: { x: c.x0 / s + box.x, y: yl / s + box.y }, b: { x: c.x1 / s + box.x, y: yr / s + box.y }, q };
+      if (!out.some(o => Math.abs(o.a.x - f.a.x) + Math.abs(o.b.x - f.b.x) < c.w / s * .03)) out.push(f) } }
+  return out.sort((p, q) => q.q - p.q).slice(0, 5);
+}
+function readLcd(im, { frame, manual, auto }) {
+  let top = manual ? lcdVote(im, frame) : null; const take = L => { for (const f of L) { const r = lcdVote(im, f); if (!top || r.score > top.score) top = r; if (top.score > .85) return } };
+  if (manual && top.score > .85) return top;
+  const len = Math.hypot(frame.b.x - frame.a.x, frame.b.y - frame.a.y), x = Math.max(0, frame.a.x - len * .5 | 0), y = Math.max(0, (frame.a.y + frame.b.y) / 2 - len * .6 | 0);
+  if (!auto) take(displays(im, { x, y, w: Math.min(im.width - x, len * 2 | 0), h: Math.min(im.height - y, len * 1.2 | 0) }));
+  if (!top?.digits.length && !manual) take(displays(im, { x: 0, y: 0, w: im.width, h: im.height }));
+  if (!top?.digits.length && !auto && !manual) take([frame]);
+  return top || { ...frame, digits: [], score: 0, why: 'leer' };
+}
 /* Mehrere Drehungen und Schwellen lesen und abstimmen lassen */
-function readLcd(im, { frame }) {
-  const { a, b } = frame, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, all = []; let seen = 0;
+function lcdVote(im, frame) {
+  const { a, b } = frame, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, all = [], mark = {}; let seen = 0;
   for (const deg of [0, -1.5, 1.5, -3, 3, -4.5, 4.5, -6, 6]) { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), t = p => ({ x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c });
-    for (const d of lcdTry(im, t(a), t(b), [.5, .36, .64])) if (d.length) { seen++; if (d.every(q => q.d != null)) all.push(d) } }
+    for (const { d, s } of lcdTry(im, t(a), t(b), [.5, .36, .64])) { if (d.length) { seen++; if (d.every(q => q.d != null && q.d !== 'A')) all.push(d) } if (s.length) { const k = s[0].d ?? '?'; mark[k] = (mark[k] || 0) + 1 } } }
   if (!all.length) return { a, b, digits: [], score: 0, why: seen > 8 ? 'unklar' : 'leer' };
   const votes = {}; for (const d of all) { const k = d.map(q => q.d).join(''); (votes[k] ??= []).push(d) }
   const [k, win] = Object.entries(votes).sort((p, q) => q[1].length - p[1].length)[0], n = k.length;
@@ -181,11 +205,11 @@ function readLcd(im, { frame }) {
   const digits = [...k].map((c, i) => ({ d: c, p: Math.min(.97, all.filter(d => d[d.length - n + i]?.d === c && d.length === n).length / all.length * Math.min(1, .55 + win.length * .12)) }));
   if (k === '1') digits[0].p = Math.min(.6, digits[0].p); // ein einzelner Strich kann auch eine Spiegelung sein
   const score = Math.min(...digits.map(d => d.p)); if (score < .42) return { a, b, digits: [], score: 0, why: 'unklar' };
-  return { a, b, digits, score, due: k.includes('A'), why: '' };
+  return { a, b, digits, score, due: (mark.A || 0) > (mark['2'] || 0), mark, why: '' };
 }
 const LCD = .4; // Höhe zu Breite des Rahmens
 
-root.Reader = { loadModel, readRoll, readLcd, LCD };
+root.Reader = { displays, loadModel, readRoll, readLcd, LCD };
 if (typeof WorkerGlobalScope !== 'undefined') {
   const ready = fetch('model.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadModel);
   onmessage = async e => { const { id, im, lcd, ...o } = e.data; try { if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
