@@ -129,7 +129,7 @@ function readRoll(im, { n, frame, manual }) {
 /* ---------- LCD: dunkle Segmente auf hellem Grund. a/b = Mitte des linken/rechten Rands der Anzeige ---------- */
 const SEG = { 0x77: '0', 0x24: '1', 0x5d: '2', 0x6d: '3', 0x2e: '4', 0x6b: '5', 0x7b: '6', 0x25: '7', 0x27: '7', 0x7f: '8', 0x6f: '9', 0x3f: 'A', 0x7a: '6', 0x2f: '9' };
 // Bits: 1 oben, 2 links oben, 4 rechts oben, 8 Mitte, 16 links unten, 32 rechts unten, 64 unten
-function lcdTry(im, a, b, cuts) {
+function lcdRaster(im, a, b) {
   const len = Math.hypot(b.x - a.x, b.y - a.y), hh = 100, ww = Math.round(hh / LCD), ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, g = new Float32Array(ww * hh), t = new Float32Array(3), k = len / ww;
   for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { let s = 0; const q = Math.max(1, Math.min(3, Math.round(k)));
     for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) { const u = (x + (i + .5) / q) * k, v = (y + (j + .5) / q - hh / 2) * k; sample(im, a.x + ux * u - uy * v, a.y + uy * u + ux * v, t, 0); s += t[0] * .11 + t[1] * .59 + t[2] * .3 } g[y * ww + x] = s / q / q }
@@ -137,7 +137,11 @@ function lcdTry(im, a, b, cuts) {
   const ext = (src, r, F) => { const t = new Float32Array(src.length), o = new Float32Array(src.length);
     for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { let v = src[y * ww + x]; for (let i = Math.max(0, x - r); i <= Math.min(ww - 1, x + r); i++) v = F(v, src[y * ww + i]); t[y * ww + x] = v }
     for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) { let v = t[y * ww + x]; for (let i = Math.max(0, y - r); i <= Math.min(hh - 1, y + r); i++) v = F(v, t[i * ww + x]); o[y * ww + x] = v } return o };
-  const cl = ext(ext(g, 6, Math.max), 6, Math.min), rel = g.map((v, i) => (cl[i] - v) / (cl[i] + .02)), mid = [];
+  const cl = ext(ext(g, 6, Math.max), 6, Math.min), rel = g.map((v, i) => (cl[i] - v) / (cl[i] + .02));
+  return { rel, ww, hh };
+}
+function lcdTry(im, a, b, cuts) {
+  const { rel, ww, hh } = lcdRaster(im, a, b), mid = [];
   for (let y = hh * .3 | 0; y < hh * .7; y++) for (let x = ww * .08 | 0; x < ww * .92; x++) mid.push(rel[y * ww + x]); mid.sort((p, q) => p - q);
   const hi = mid[mid.length * .985 | 0]; if (hi < .14) return [];
   return cuts.map(k => ({ d: segments(rel, hi * k, ww, hh, .29, 1), s: segments(rel, Math.min(hi * k, .13), ww, hh, 0, .2, 16) }));
@@ -192,24 +196,56 @@ function readLcd(im, { frame, manual, auto }) {
   if (!top?.digits.length && !auto && !manual) take([frame]);
   return top || { ...frame, digits: [], score: 0, why: 'leer' };
 }
+/* Feste Plätze der Ziffern (Heizkostenverteiler mit vier Stellen, rechtsbündig): misst nur die Mitte
+   jedes Segments und sucht das Ziffernmuster, das am besten passt. Verträgt Fusseln und Spiegelungen. */
+const PAT = [0x77, 0x24, 0x5d, 0x6d, 0x2e, 0x6b, 0x7b, 0x25, 0x7f, 0x6f]; // 0 bis 9
+const BOX = [[.3, .7, 0, .13], [0, .22, .15, .38], [.78, 1, .15, .38], [.3, .7, .44, .56], [0, .22, .62, .85], [.78, 1, .62, .85], [.3, .7, .87, 1], [.32, .68, .2, .36], [.32, .68, .64, .8]];
+function lcdSlots(im, f) {
+  const { rel, ww, hh } = lcdRaster(im, f.a, f.b), I = integral(rel, ww, hh), q = ww + 1; let best = null;
+  const avg = (x0, x1, y0, y1) => { x0 = Math.round(x0); x1 = Math.max(x0 + 1, Math.round(x1)); y0 = Math.round(y0); y1 = Math.max(y0 + 1, Math.round(y1)); if (x0 < 0 || x1 > ww || y0 < 0 || y1 > hh) return 0; return (I[y1 * q + x1] - I[y0 * q + x1] - I[y1 * q + x0] + I[y0 * q + x0]) / ((x1 - x0) * (y1 - y0)) };
+  for (const h of [58, 62]) for (const w of [22, 25]) for (let top = 8; top <= 22; top += 2) for (let cx = 216; cx <= 232; cx += 2) for (const pitch of [35, 37]) for (const sl of [0, 3]) {
+    const V = [3, 2, 1, 0].map(k => { const x = cx - pitch * k - w / 2; return BOX.map(b => { const o = sl * (.5 - (b[2] + b[3]) / 2); return avg(x + b[0] * w + o, x + b[1] * w + o, top + b[2] * h, top + b[3] * h) }) });
+    const on = V.flatMap(v => v.slice(0, 7)).sort((a, b) => b - a), mu = (on[1] + on[2]) / 2; if (mu < .12) continue;
+    let cost = 0, started = false, ok = true; const D = [];
+    for (const v of V) { const n = v.map(x => Math.min(1, x / mu)), hole = (n[7] ** 2 + n[8] ** 2) * .5, c = PAT.map(p => n.slice(0, 7).reduce((s, x, i) => s + (x - (p >> i & 1)) ** 2, 0) + hole), blank = n.reduce((s, x) => s + x * x, 0), o = c.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]);
+      if (!started && blank < o[0][0]) { cost += blank; continue } started = true; cost += o[0][0]; D.push({ d: String(o[0][1]), c: o[0][0], gap: o[1][0] - o[0][0] }) }
+    if (!D.length) continue; if (!best || cost < best.cost) best = { cost, D, mu } }
+  if (!best || best.cost > 3.4 || best.D.some(d => d.c > 1.6)) return null;
+  return best.D.map(d => ({ d: d.d, p: Math.max(.45, Math.min(.96, .5 + d.gap * .55 - Math.max(0, d.c - .7) * .25)), c: d.c, gap: d.gap }));
+}
 /* Mehrere Drehungen und Schwellen lesen und abstimmen lassen */
 function lcdVote(im, frame) {
+  const v = lcdLines(im, frame), s = lcdSlots(im, frame), k = lcdMark(im, frame), due = k ? k === 'A' : (v.mark?.A || 0) > (v.mark?.['2'] || 0); if (!s) return { ...v, due };
+  // Zwei unabhängige Lesungen vergleichen: nur bei gleichem Ergebnis gilt der Wert als sicher
+  const t = s.map(d => d.d).join(''), same = t === v.digits.map(d => d.d).join(''), ps = Math.min(...s.map(d => d.p)), pick = !same && v.score > ps ? v.digits : s;
+  const digits = pick.map((d, i) => ({ d: d.d, p: t === '1' ? Math.min(.6, d.p) : same ? Math.max(.92, d.p, v.digits[i].p) : Math.min(.8, d.p) }));
+  return { ...v, digits, score: Math.min(...digits.map(d => d.p)), due, why: '' };
+}
+/* Kleine Kennung links: A = alter Stichtagswert, 2 = aktueller Wert, null = nicht erkennbar */
+function lcdMark(im, f) {
+  const { rel, ww, hh } = lcdRaster(im, f.a, f.b), I = integral(rel, ww, hh), q = ww + 1, res = {};
+  const avg = (x0, x1, y0, y1) => { x0 = Math.round(x0); x1 = Math.max(x0 + 1, Math.round(x1)); y0 = Math.round(y0); y1 = Math.max(y0 + 1, Math.round(y1)); return x0 < 0 ? 0 : (I[y1 * q + x1] - I[y0 * q + x1] - I[y1 * q + x0] + I[y0 * q + x0]) / ((x1 - x0) * (y1 - y0)) };
+  for (const h of [33, 37]) for (const w of [14, 17]) for (let top = 30; top <= 48; top += 2) for (let cx = 18; cx <= 36; cx++) { const v = BOX.map(b => avg(cx - w / 2 + b[0] * w, cx - w / 2 + b[1] * w, top + b[2] * h, top + b[3] * h)), o = v.slice(0, 7).sort((a, b) => b - a), mu = (o[1] + o[2]) / 2; if (mu < .07) continue;
+    const n = v.map(x => Math.min(1.2, x / mu)); for (const [k, p] of [['A', 0x3f], ['2', 0x5d]]) { const c = n.slice(0, 7).reduce((s, x, i) => s + (x - (p >> i & 1)) ** 2, 0) + (n[7] ** 2 + n[8] ** 2) * .5; if (!(res[k] < c)) res[k] = c } }
+  if (f.dbg) console.log(res); const d = res['2'] - res.A; return Math.min(res.A ?? 9, res['2'] ?? 9) > 1.6 || !(Math.abs(d) > .15) ? null : d > 0 ? 'A' : '2';
+}
+function lcdLines(im, frame) {
   const { a, b } = frame, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, all = [], mark = {}; let seen = 0;
   for (const deg of [0, -1.5, 1.5, -3, 3, -4.5, 4.5, -6, 6]) { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), t = p => ({ x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c });
     for (const { d, s } of lcdTry(im, t(a), t(b), [.5, .36, .64])) { if (d.length) { seen++; if (d.every(q => q.d != null && q.d !== 'A')) all.push(d) } if (s.length) { const k = s[0].d ?? '?'; mark[k] = (mark[k] || 0) + 1 } } }
-  if (!all.length) return { a, b, digits: [], score: 0, why: seen > 8 ? 'unklar' : 'leer' };
+  if (!all.length) return { a, b, digits: [], score: 0, mark, why: seen > 8 ? 'unklar' : 'leer' };
   const votes = {}; for (const d of all) { const k = d.map(q => q.d).join(''); (votes[k] ??= []).push(d) }
   const [k, win] = Object.entries(votes).sort((p, q) => q[1].length - p[1].length)[0], n = k.length;
-  if (win.length < 2) return { a, b, digits: [], score: 0, why: 'unklar' };
+  if (win.length < 2) return { a, b, digits: [], score: 0, mark, why: 'unklar' };
   // Sicherheit je Ziffer: Anteil der Lesungen, die dort dasselbe sehen
   const digits = [...k].map((c, i) => ({ d: c, p: Math.min(.97, all.filter(d => d[d.length - n + i]?.d === c && d.length === n).length / all.length * Math.min(1, .55 + win.length * .12)) }));
   if (k === '1') digits[0].p = Math.min(.6, digits[0].p); // ein einzelner Strich kann auch eine Spiegelung sein
-  const score = Math.min(...digits.map(d => d.p)); if (score < .42) return { a, b, digits: [], score: 0, why: 'unklar' };
+  const score = Math.min(...digits.map(d => d.p)); if (score < .42) return { a, b, digits: [], score: 0, mark, why: 'unklar' };
   return { a, b, digits, score, due: (mark.A || 0) > (mark['2'] || 0), mark, why: '' };
 }
 const LCD = .4; // Höhe zu Breite des Rahmens
 
-root.Reader = { displays, loadModel, readRoll, readLcd, LCD };
+root.Reader = { lcdMark, lcdSlots, displays, loadModel, readRoll, readLcd, LCD };
 if (typeof WorkerGlobalScope !== 'undefined') {
   const ready = fetch('model.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadModel);
   onmessage = async e => { const { id, im, lcd, ...o } = e.data; try { if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
