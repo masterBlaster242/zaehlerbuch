@@ -31,8 +31,17 @@ function make(S) {
   function check(m, date, v, swap) { const d = pd(date), p = prior(m, d), pv = p ? p.v : m.kind === 'hz' ? 0 : null; let use = pv == null ? null : v - pv, w = null;
     if (pv != null && v < pv) { const e = swap?.end, s = swap?.start ?? 0; if (e == null || isNaN(e) || isNaN(s) || e < pv || s > v) return { low: 1, p, err: e != null && e < pv ? 'Der Endstand des alten Zählers liegt unter dem letzten Stand.' : s > v ? 'Der Anfangsstand liegt über dem neuen Stand.' : 'Niedriger als der letzte Stand. Bitte prüfen, oder bei einem Zählertausch den alten Endstand eintragen.' }; w = { end: e, start: s }; use = e - pv + v - s }
     const nx = of(m).find(e => pd(e.date) > d && same(m, e, d)); if (nx && !nx.swap && v > nx.v) return { p, err: 'Höher als der spätere Stand vom ' + nx.date.split('-').reverse().join('.') + '.' };
-    const s = p ? pd(p.date) : day(yOf(d) - 1, 12, 31); return { v, w, low: !!w, p, u: use == null || d <= s ? null : judge(m, { s, e: d, v: use * m.factor }) } }
-  return { of, pts, at, yearUse, share, annual, ref, price, judge, periods, prior, check };
+    const s = p ? pd(p.date) : day(yOf(d) - 1, 12, 31); const lastY = m.kind === 'hz' && !p && v > 0 && d - day(yOf(d) - 1, 12, 31) <= 31 ? of(m).filter(e => yOf(pd(e.date)) === yOf(d) - 1).at(-1) : null;
+    // Anfang Januar noch nicht umgesprungen: der Stand gehört ins alte Jahr
+    const carry = lastY && lastY.v > 0 && v >= lastY.v && v - lastY.v <= 5 + lastY.v * .02 * (1 + day(yOf(d) - 1, 12, 31) - pd(lastY.date)) ? { date: `${yOf(d) - 1}-12-31`, last: lastY } : null;
+    return { v, w, carry, low: !!w, p, u: use == null || d <= s ? null : judge(m, { s, e: d, v: use * m.factor }) } }
+  /* Wert „A“ eines Heizkostenverteilers: Endstand des Vorjahres der Ablesung.
+     k: new, match, higher (genauer Jahresendstand) werden gespeichert; same steht schon da; differs, low, notyet nur Hinweis */
+  function oldA(m, date, a) { const y = yOf(pd(date)) - 1, d = `${y}-12-31`, L = of(m).filter(e => yOf(pd(e.date)) === y).at(-1), end = q => { const e = of(m).find(e => e.date === `${q}-12-31`); return e ? e.v : S.years[q]?.use?.[m.id] != null ? S.years[q].use[m.id] / m.factor : null }, before = end(y - 1), u = S.years[y]?.use?.[m.id], o = { y, date: d, last: L };
+    if (L && a < L.v - .5) return { ...o, k: before != null && Math.abs(before - a) < .6 ? 'notyet' : 'low' };
+    if (L?.date === d) return { ...o, k: Math.abs(a - L.v) < .5 ? 'same' : 'higher' };
+    if (u != null) return { ...o, k: Math.abs(u / m.factor - a) < .6 ? 'match' : 'differs', use: u / m.factor }; return { ...o, k: 'new' } }
+  return { oldA, of, pts, at, yearUse, share, annual, ref, price, judge, periods, prior, check };
 }
 function num(s, k) { s = String(s ?? '').replace(/\s/g, ''); if (!s) return null; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if (k === 'hz' && /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); return /^\d+(\.\d+)?$/.test(s) ? +s : NaN }
 /* Ziffernfolge vom Foto als Eingabetext, ? = nicht lesbar */

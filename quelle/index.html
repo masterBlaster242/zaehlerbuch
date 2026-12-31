@@ -29,15 +29,16 @@
 </main>
 <dialog id="cap" aria-label="Zählerstand erfassen"><div class="cap"><div class="capbar"><select id="cm" aria-label="Zähler"></select><b id="ctitle" hidden>Neuer Zähler</b><button data-c="close">Schließen</button></div>
 <div id="live"><video id="vid" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
-<div id="livebar" class="btns"><p id="hint" role="status"></p><button class="p" data-c="shot">Foto aufnehmen</button><button data-c="torch" aria-pressed="false" hidden>Licht einschalten</button><button data-c="file">Foto auswählen</button><button data-c="hand">Von Hand</button></div>
+<div id="livebar" class="btns"><p id="hint" role="status"></p><p id="sc" role="status"></p><button class="p" data-c="noa" hidden>Ohne Wert A weiter</button><button data-c="shot">Foto aufnehmen</button><button data-c="torch" aria-pressed="false" hidden>Licht einschalten</button><button data-c="file">Foto auswählen</button><button data-c="hand">Von Hand</button></div>
 <div id="rev"><div id="photo"><canvas id="cv"></canvas><button data-c="zoom">Ganzes Foto</button></div>
 <div id="side"><p id="rmsg" role="status"></p><div id="stripbox"><canvas id="strip"></canvas><div id="digs"></div></div>
 <p id="nmsg" role="status"></p><div id="neu" hidden><div><label for="ns">Gerätenummer</label><input id="ns" inputmode="numeric" maxlength="40" autocomplete="off"></div><div><label for="nk">Art</label><select id="nk"><option value="hz">Heizung</option><option value="kw">Kaltwasser</option><option value="ww">Warmwasser</option></select></div><div class="all"><label for="nn">Raum</label><div id="nrooms"></div><input id="nn" maxlength="30" autocomplete="off" placeholder="Raum antippen oder eintippen"></div><div id="new" class="all"><label for="ne">Eichjahr</label><input id="ne" maxlength="5" autocomplete="off" placeholder="z. B. M24, steht im Kasten neben CE"></div><div id="nfw" class="all"><label for="nf">Faktor laut Abrechnung</label><input id="nf" inputmode="decimal" autocomplete="off" placeholder="1, später unter „Mehr“ änderbar"></div></div>
 <label for="val">Zählerstand</label><div class="vrow"><input id="val" class="v" inputmode="decimal" autocomplete="off"><span id="unit"></span></div>
+<div id="abox" hidden><label for="va">Wert „A“, Endstand <span id="ay"></span></label><canvas id="astrip"></canvas><input id="va" inputmode="decimal" autocomplete="off"><p id="amsg" role="status"></p></div>
 <div id="swap" class="sw"><p>Zähler getauscht?</p><div><label for="sa">Alter Zähler, Endstand</label><input id="sa" inputmode="decimal" autocomplete="off"></div><div><label for="sb">Neuer Zähler, Anfang</label><input id="sb" inputmode="decimal" autocomplete="off" placeholder="0"></div></div>
 <label for="rdate">Ablesedatum</label><input type="date" id="rdate"><label for="rnote">Notiz</label><input id="rnote" maxlength="200" autocomplete="off">
 <div class="btns"><p id="chk" role="status"></p><button class="p" data-c="save">Speichern</button><button data-c="again">Neues Foto</button></div></div></div></div></dialog>
 <dialog id="det" aria-label="Ablesung"><div id="detin"></div></dialog>
 <input type="file" id="fcam" accept="image/*" capture="environment" hidden><input type="file" id="flib" accept="image/*" multiple hidden><input type="file" id="fbak" accept=".json,application/json" hidden>
 <div id="toast" role="status" hidden></div><div id="print"></div>
-<script src="calc.js"></script><script src="app.js"></script></body></html>
+<script src="calc.js"></script><script src="scan.js"></script><script src="app.js"></script></body></html>

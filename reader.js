@@ -4,7 +4,7 @@
 (function (root) {
 'use strict';
 const W = 20, H = 32, CH = [3, 32, 32, 64, 64, 128, 128], NONE = 10;
-let net = null;
+let net = null, DL = Infinity; const late = () => DL < Infinity && performance.now() > DL; // Zeitlimit je Bild beim Scannen
 
 function half(h) { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return s * (e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * f / 1024) }
 /* model.bin: float16, je Schicht Gewichte [3*3][ein][aus], Bias; zuletzt fc [ein][11], Bias */
@@ -98,7 +98,7 @@ function rows(G, n) {
 }
 function search(im, n, box) {
   const G = gray(im, box, 1100), to = (c, i) => ({ x: (c.mx + c.sx * (i - c.mi)) / G.s + box.x, y: (c.my + c.sy * (i - c.mi)) / G.s + box.y }), all = [];
-  for (const c of rows(G, n)) { const memo = {}, at = i => memo[i] ??= Math.max(...classify(cell(im, to(c, i), to(c, i + n - 1), n, 0)).slice(0, 10));
+  for (const c of rows(G, n)) { if (late()) break; const memo = {}, at = i => memo[i] ??= Math.max(...classify(cell(im, to(c, i), to(c, i + n - 1), n, 0)).slice(0, 10));
     for (let s = c.hi - n; s <= c.lo + 1; s++) { const a = to(c, s), b = to(c, s + n - 1); if (a.x < 0 || b.x > im.width) continue;
       let t = 0; for (let i = 0; i < n; i++) t += at(s + i); all.push({ t: t / n, a, b }) }
     if (all.some(q => q.t > .97)) break }
@@ -112,7 +112,7 @@ function search(im, n, box) {
 /* Rahmen in kleinen Schritten verbessern */
 function climb(im, r, n, left = 26) {
   const cur = { r, st: .22 };
-  while (left > 0 && cur.r.score < .97 && cur.st > .04) { const { a, b } = cur.r, p = Math.hypot(b.x - a.x, b.y - a.y) / (n - 1), d = p * cur.st; let hit = null;
+  while (left > 0 && !late() && cur.r.score < .97 && cur.st > .04) { const { a, b } = cur.r, p = Math.hypot(b.x - a.x, b.y - a.y) / (n - 1), d = p * cur.st; let hit = null;
     for (const [ax, ay, bx, by] of [[0, 1, 0, 1], [0, -1, 0, -1], [1, 0, 1, 0], [-1, 0, -1, 0], [-1, 0, 1, 0], [1, 0, -1, 0], [0, 1, 0, -1], [0, -1, 0, 1]]) { if (left-- <= 0) break;
       const t = readAt(im, { x: a.x + ax * d, y: a.y + ay * d }, { x: b.x + bx * d, y: b.y + by * d }, n); if (t.score > (hit || cur.r).score + .004) hit = t }
     if (hit) cur.r = hit; else cur.st /= 2 }
@@ -224,8 +224,8 @@ function lcdSlots(im, f) {
   return best.D.map(d => ({ d: d.d, p: Math.max(.45, Math.min(.96, .5 + d.gap * .55 - Math.max(0, d.c - .7) * .25)), c: d.c, gap: d.gap }));
 }
 /* Mehrere Drehungen und Schwellen lesen und abstimmen lassen */
-function lcdVote(im, frame) {
-  const v = lcdLines(im, frame), s = lcdSlots(im, frame), k = lcdMark(im, frame), due = k ? k === 'A' : (v.mark?.A || 0) > (v.mark?.['2'] || 0); if (!s) return { ...v, due };
+function lcdVote(im, frame, fast) {
+  const v = lcdLines(im, frame, fast), s = lcdSlots(im, frame), k = lcdMark(im, frame), due = k ? k === 'A' : (v.mark?.A || 0) > (v.mark?.['2'] || 0); if (!s) return { ...v, due };
   // Zwei unabhängige Lesungen vergleichen: nur bei gleichem Ergebnis gilt der Wert als sicher
   const t = s.map(d => d.d).join(''), same = t === v.digits.map(d => d.d).join(''), ps = Math.min(...s.map(d => d.p)), pick = !same && v.score > ps ? v.digits : s;
   const digits = pick.map((d, i) => ({ d: d.d, p: t === '1' ? Math.min(.6, d.p) : same ? Math.max(.92, d.p, v.digits[i].p) : Math.min(.8, d.p) }));
@@ -239,9 +239,9 @@ function lcdMark(im, f) {
     const n = v.map(x => Math.min(1.2, x / mu)); for (const [k, p] of [['A', 0x3f], ['2', 0x5d]]) { const c = n.slice(0, 7).reduce((s, x, i) => s + (x - (p >> i & 1)) ** 2, 0) + (n[7] ** 2 + n[8] ** 2) * .5; if (!(res[k] < c)) res[k] = c } }
   if (f.dbg) console.log(res); const d = res['2'] - res.A; return Math.min(res.A ?? 9, res['2'] ?? 9) > 1.6 || !(Math.abs(d) > .15) ? null : d > 0 ? 'A' : '2';
 }
-function lcdLines(im, frame) {
+function lcdLines(im, frame, fast) {
   const { a, b } = frame, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, all = [], mark = {}; let seen = 0;
-  for (const deg of [0, -1.5, 1.5, -3, 3, -4.5, 4.5, -6, 6]) { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), t = p => ({ x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c });
+  for (const deg of fast ? [0, -2, 2] : [0, -1.5, 1.5, -3, 3, -4.5, 4.5, -6, 6]) { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), t = p => ({ x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c });
     for (const { d, s } of lcdTry(im, t(a), t(b), [.5, .36, .64])) { if (d.length) { seen++; if (d.every(q => q.d != null && q.d !== 'A')) all.push(d) } if (s.length) { const k = s[0].d ?? '?'; mark[k] = (mark[k] || 0) + 1 } } }
   if (!all.length) return { a, b, digits: [], score: 0, mark, why: seen > 8 ? 'unklar' : 'leer' };
   const votes = {}; for (const d of all) { const k = d.map(q => q.d).join(''); (votes[k] ??= []).push(d) }
@@ -314,11 +314,22 @@ function whatIs(im, { frame, n = 8, dec = 3, lcd, at }) {
   return best || { lcd: null, nr: null, kind: null };
 }
 
-root.Reader = { readYear, loadNr, readNr, nrLine, tone, identify, lcdMark, lcdSlots, displays, loadModel, readRoll, readLcd, LCD };
+/* Ein Bild aus dem laufenden Kamerabild: schnell statt gründlich, die Sicherheit kommt aus mehreren Bildern.
+   lcd: bekannt oder undefined, at: Lage im vorigen Bild, want: {nr, year} */
+function scan(im, { lcd, n = 8, dec = 3, at, want = {}, now, turn = 0, ms = 900 }) { // turn: solange die Art offen ist, abwechselnd nach Anzeige und Zählwerk suchen
+  DL = performance.now() + ms; try { let nr = null; const box = { x: 0, y: 0, w: im.width, h: im.height };
+    if (lcd === true || lcd == null && turn % 2 === 0) { const D = displays(im, box, true).slice(0, 3); let top = null;
+      for (const f of D) { let q = null; if (lcd !== true) { q = readNr(im, f, true); if (!q || q.p < .6 || tone(im, f).kind) continue } const mark = lcdMark(im, f), r = lcdVote(im, f, true), w = r.score + (mark ? .5 : 0); if (!top || w > top.w) top = { r, f, q, mark, w }; if (w > 1.35) break }
+      if (top?.mark && !top.r.digits.length) top.r = lcdVote(im, top.f);
+      if (top) { nr = top.q || (want.nr ? readNr(im, top.f, true) : null); return { lcd: true, sure: lcd === true || nr?.p > .8, kind: 'hz', at: { a: top.f.a, b: top.f.b }, digits: top.r.digits, score: top.r.score, mark: top.mark, nr } } return { lcd: null } }
+    let r = at ? climb(im, readAt(im, at.a, at.b, n), n, 8) : null; if (!r || r.score < .9) r = readRoll(im, { n, dec, frame: at }); if (!r || r.score < .8) return { lcd: null };
+    const q = { a: r.a, b: r.b }; return { lcd: false, sure: lcd === false || r.score > .93, kind: tone(im, q).kind, at: q, digits: r.digits, score: r.score, mark: null, nr: want.nr ? readNr(im, q, false) : null, year: want.year ? readYear(im, q, now || new Date().getFullYear()) : null }
+  } finally { DL = Infinity } }
+root.Reader = { scan, readYear, loadNr, readNr, nrLine, tone, identify, lcdMark, lcdSlots, displays, loadModel, readRoll, readLcd, LCD };
 if (typeof WorkerGlobalScope !== 'undefined') {
   const ready = fetch('model.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadModel);
   let nrReady; const nrLoad = () => nrReady ??= fetch('nummer.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadNr).catch(e => { nrReady = null; throw e });
-  onmessage = async e => { const { id, im, lcd, nr, ...o } = e.data; try { if (nr) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: identify(im, { lcd, ...o }) }); return } if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
+  onmessage = async e => { const { id, im, lcd, nr, live, ...o } = e.data; try { if (live) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: scan(im, { lcd, ...o }) }); return } if (nr) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: identify(im, { lcd, ...o }) }); return } if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
 }
 if (typeof module !== 'undefined') module.exports = root.Reader;
 })(typeof self !== 'undefined' ? self : globalThis);

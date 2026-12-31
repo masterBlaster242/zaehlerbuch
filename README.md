@@ -13,7 +13,7 @@ Zählerstände für Heizung und Wasser mit iPhone, iPad oder Android-Handy fotog
 
 **Android:** Adresse in Chrome öffnen und „Installieren“ antippen, oder im Menü „App installieren“.
 
-Danach jedes Gerät einmal fotografieren. Die App liest Art, Gerätenummer und Stand, du wählst den Raum. Werte aus den Vorjahren trägst du unter „Mehr“ ein.
+Danach die Kamera auf jedes Gerät halten. Die App liest Art, Gerätenummer und Stand im laufenden Bild, bei Heizkostenverteilern auch den Wert „A“ (Endstand des Vorjahres). Du wählst den Raum. Ein Einzelfoto geht weiterhin. Werte aus den Vorjahren trägst du unter „Mehr“ ein.
 
 Regelmäßig unter „Mehr“ eine Sicherung speichern, zum Beispiel in iCloud Drive oder einem anderen Cloud-Speicher.
 

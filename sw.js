@@ -1,5 +1,5 @@
 /* Legt das Programm auf dem Gerät ab, damit es ohne Internet startet. */
-const V = 'zb-1.0-f1e7fa', FILES = ["./", "LIZENZEN.txt", "app.js", "calc.js", "fonts/barlow-latin-400-normal.woff2", "fonts/barlow-latin-600-normal.woff2", "fonts/barlow-semi-condensed-latin-600-normal.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest", "model.bin", "nummer.bin", "reader.js", "style.css"];
+const V = 'zb-1.0-71144f', FILES = ["./", "LIZENZEN.txt", "app.js", "calc.js", "fonts/barlow-latin-400-normal.woff2", "fonts/barlow-latin-600-normal.woff2", "fonts/barlow-semi-condensed-latin-600-normal.woff2", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest", "model.bin", "nummer.bin", "reader.js", "scan.js", "style.css"];
 addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('zb-') && n !== V).map(n => caches.delete(n)))).then(() => clients.claim())));
 addEventListener('message', e => { if (e.data === 'neu') skipWaiting() });
