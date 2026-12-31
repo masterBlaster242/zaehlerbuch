@@ -1,19 +1,21 @@
 # Zählerbuch
 
-Zählerstände für Heizung und Wasser mit iPad oder iPhone fotografieren, ablesen lassen und auswerten.
+Zählerstände für Heizung und Wasser mit iPhone, iPad oder Android-Handy fotografieren, ablesen lassen und auswerten.
 
 - Alle Daten bleiben auf dem Gerät. Die App sendet nichts, auch keine Fotos.
-- Die Ziffern liest ein kleines neuronales Netz direkt auf dem Gerät.
+- Ziffern und Gerätenummern lesen kleine neuronale Netze direkt auf dem Gerät. Das Netz für Gerätenummern wurde nur mit künstlich erzeugten Bildern trainiert.
 - Nach dem ersten Öffnen startet die App auch ohne Internet.
 - Dieses Repository enthält nur das Programm, keine Zählerstände.
 
 ## Installieren
 
-1. Adresse der App in Safari öffnen.
-2. „Teilen“, dann „Zum Home-Bildschirm“.
-3. Ab jetzt nur noch über das Symbol öffnen und dort die eigenen Zähler einrichten.
+**iPhone und iPad:** Adresse in Safari öffnen, „Teilen“, dann „Zum Home-Bildschirm“. Ab jetzt nur noch über das Symbol öffnen.
 
-Regelmäßig unter „Mehr“ eine Sicherung speichern, zum Beispiel in iCloud Drive.
+**Android:** Adresse in Chrome öffnen und „Installieren“ antippen, oder im Menü „App installieren“.
+
+Danach jedes Gerät einmal fotografieren. Die App liest Art, Gerätenummer und Stand, du wählst den Raum. Werte aus den Vorjahren trägst du unter „Mehr“ ein.
+
+Regelmäßig unter „Mehr“ eine Sicherung speichern, zum Beispiel in iCloud Drive oder einem anderen Cloud-Speicher.
 
 ## Entwickeln
 

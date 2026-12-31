@@ -118,12 +118,22 @@ function climb(im, r, n, left = 26) {
     if (hit) cur.r = hit; else cur.st /= 2 }
   return cur.r;
 }
-function readRoll(im, { n, frame, manual }) {
+function findRoll(im, { n, frame, manual }) {
   if (manual) return climb(im, readAt(im, frame.a, frame.b, n), n);
   if (frame) { const p = Math.hypot(frame.b.x - frame.a.x, frame.b.y - frame.a.y) / (n - 1), x = Math.max(0, frame.a.x - p * 2 | 0), y = Math.max(0, Math.min(frame.a.y, frame.b.y) - p * 2.5 | 0),
       box = { x, y, w: Math.min(im.width - x, p * (n + 3) | 0), h: Math.min(im.height - y, p * 5 | 0) }; const r = search(im, n, box); if (r) return climb(im, r, n) }
   const r = search(im, n, { x: 0, y: 0, w: im.width, h: im.height }); if (r) return climb(im, r, n);
   return frame ? climb(im, readAt(im, frame.a, frame.b, n), n) : null;
+}
+
+/* Rote Nachkommastellen als Probe: sitzt der Rahmen um eine Stelle daneben, wird er verschoben */
+function reds(im, a, b, n, i) { const dx = (b.x - a.x) / (n - 1), dy = (b.y - a.y) / (n - 1), t = new Float32Array(3); let r = 0, c = 0;
+  for (let v = -.6; v <= .61; v += .1) for (let u = -.32; u <= .33; u += .08) { sample(im, a.x + dx * (i + u) - dy * v, a.y + dy * (i + u) + dx * v, t, 0); c++; if (t[2] > .15 && t[2] > t[1] * 1.9 && t[2] > t[0] * 1.6) r++ } return r / c }
+function readRoll(im, o) {
+  const r = findRoll(im, o), n = o.n, dec = o.dec ?? 3; if (!r || o.manual || !dec || n - dec < 2) return r;
+  const q = []; for (let i = -2; i < n + 2; i++) q.push(reds(im, r.a, r.b, n, i)); const red = i => q[i + 2], dx = (r.b.x - r.a.x) / (n - 1), dy = (r.b.y - r.a.y) / (n - 1); let fit = null;
+  for (const k of [0, 1, -1, 2, -2]) { let on = 1, off = 0; for (let i = n - dec + k; i < n + k; i++) if (i < n + 2) on = Math.min(on, red(i)); for (let i = Math.max(-2, k); i < n - dec + k; i++) off = Math.max(off, red(i)); if (on > .3 && off < on * .45) { fit = k; break } }
+  if (!fit) return r; const m = climb(im, readAt(im, { x: r.a.x + dx * fit, y: r.a.y + dy * fit }, { x: r.b.x + dx * fit, y: r.b.y + dy * fit }, n), n, 10); return m.score > .6 ? m : r;
 }
 
 /* ---------- LCD: dunkle Segmente auf hellem Grund. a/b = Mitte des linken/rechten Rands der Anzeige ---------- */
@@ -175,17 +185,17 @@ function segments(rel, th, ww, hh, u0, u1, min = 22) {
   return digits;
 }
 /* Anzeige suchen: dunkler rechteckiger Rand auf hellem Gehäuse, etwa 2,6-mal so breit wie hoch */
-function displays(im, box) {
+function displays(im, box, loose) { // loose: auch lückenhafte Rahmen, die Gerätenummer darüber muss den Fund dann bestätigen
   const { g, w, h, s } = gray(im, box, 1200), I = integral(g, w, h), out = [];
   for (const r of [14, 30, 60]) for (const k of [.82, .72, .6]) { const m = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = g[y * w + x] < mean(I, w, h, x, y, r) * k ? 1 : 0;
-    for (const c of comps(m, w, h)) { if (c.w < 50 || c.w / c.h < 2 || c.w / c.h > 3.2 || c.x0 < 2 || c.x1 > w - 3) continue;
+    for (const c of comps(m, w, h)) { if (c.w < 50 || c.w / c.h < (loose ? 1.6 : 2) || c.w / c.h > 3.2 || c.x0 < 2 || c.x1 > w - 3) continue;
       // Rand muss oben, links und rechts fast durchgehend da sein
       const e = [new Set, new Set, new Set, new Set], tx = c.w * .12, ty = c.h * .25; let ly = 0, ln = 0, ry = 0, rn = 0;
       for (const p of c.px) { const x = p % w, y = p / w | 0; if (y < c.y0 + ty) e[0].add(x); if (y > c.y1 - ty) e[1].add(x); if (x < c.x0 + tx) { e[2].add(y); ly += y; ln++ } if (x > c.x1 - tx) { e[3].add(y); ry += y; rn++ } }
-      const q = Math.min(Math.max(e[0].size, e[1].size) / c.w, e[2].size / c.h, e[3].size / c.h); if (q < .72) continue;
+      const q = Math.min(Math.max(e[0].size, e[1].size) / c.w, e[2].size / c.h, e[3].size / c.h); if (q < (loose ? .38 : .72)) continue;
       const yl = [...e[2]].reduce((u, v) => u + v, 0) / e[2].size, yr = [...e[3]].reduce((u, v) => u + v, 0) / e[3].size, f = { a: { x: c.x0 / s + box.x, y: yl / s + box.y }, b: { x: c.x1 / s + box.x, y: yr / s + box.y }, q };
       if (!out.some(o => Math.abs(o.a.x - f.a.x) + Math.abs(o.b.x - f.b.x) < c.w / s * .03)) out.push(f) } }
-  return out.sort((p, q) => q.q - p.q).slice(0, 5);
+  return out.sort((p, q) => q.q - p.q).slice(0, loose ? 9 : 5);
 }
 function readLcd(im, { frame, manual, auto }) {
   let top = manual ? lcdVote(im, frame) : null; const take = L => { for (const f of L) { const r = lcdVote(im, f); if (!top || r.score > top.score) top = r; if (top.score > .85) return } };
@@ -245,10 +255,70 @@ function lcdLines(im, frame) {
 }
 const LCD = .4; // Höhe zu Breite des Rahmens
 
-root.Reader = { lcdMark, lcdSlots, displays, loadModel, readRoll, readLcd, LCD };
+/* ---------- Gerätenummer: gedruckte Ziffern über Anzeige oder Zählwerk ----------
+   Eigenes kleines Netz für eine Textzeile (32 x 256), gelernt nur an künstlich erzeugten Bildern. */
+const NC = [1, 12, 24, 24, 48, 48, 64, 64], NP = [2, 2, 0, 1, 0, 1, 0]; let nrNet = null; // 2: halbiert Höhe und Breite, 1: nur Höhe
+function loadNr(buf) {
+  const u = new Uint16Array(buf), all = new Float32Array(u.length); for (let i = 0; i < u.length; i++) all[i] = half(u[i]);
+  let p = 0; const take = n => all.subarray(p, p += n), c = []; for (let i = 0; i < 7; i++) c.push([take(9 * NC[i] * NC[i + 1]), take(NC[i + 1])]);
+  const w = take(128 * 11), b = take(11); if (p !== all.length) throw Error('Modell beschädigt'); nrNet = { c, w, b };
+}
+function poolH(x, h, w, c) { const y = new Float32Array((h >> 1) * w * c), q = w * c; for (let r = 0; r < h >> 1; r++) for (let i = 0; i < q; i++) y[r * q + i] = Math.max(x[2 * r * q + i], x[(2 * r + 1) * q + i]); return y }
+/* Liest eine Zeile: Ziffern mit Sicherheit und Lage (0 bis 1) */
+function nrLine(x) {
+  let h = 32, w = 256; for (let i = 0; i < 7; i++) { x = conv(x, h, w, NC[i], NC[i + 1], ...nrNet.c[i]); if (NP[i] === 2) { x = pool(x, h, w, NC[i + 1]); h >>= 1; w >>= 1 } else if (NP[i]) { x = poolH(x, h, w, NC[i + 1]); h >>= 1 } }
+  const out = []; let last = 0;
+  for (let t = 0; t < 64; t++) { const o = Array.from(nrNet.b); for (let r = 0; r < 2; r++) for (let k = 0; k < 64; k++) { const v = x[(r * 64 + t) * 64 + k]; if (v) for (let j = 0, q = (r * 64 + k) * 11; j < 11; j++) o[j] += v * nrNet.w[q + j] }
+    const m = Math.max(...o), e = o.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b), j = e.indexOf(1); if (j && j === last) { const d = out.at(-1); d.p = Math.max(d.p, 1 / s) } else if (j) out.push({ d: j - 1, p: 1 / s, x: t / 64 }); last = j }
+  return out;
+}
+/* Streifen parallel zum Rahmen a-b, v = Abstand der Zeilenmitte in Rahmenlängen (negativ: darüber) */
+function strip(im, a, b, v, tilt = 0, zoom = 1) {
+  const L = Math.hypot(b.x - a.x, b.y - a.y), w0 = Math.atan2(b.y - a.y, b.x - a.x), w = w0 + tilt, k = 1.25 * zoom * L / 256, cx = (a.x + b.x) / 2 - Math.sin(w0) * v * L, cy = (a.y + b.y) / 2 + Math.cos(w0) * v * L, c = Math.cos(w), s = Math.sin(w), q = Math.max(1, Math.min(3, Math.round(k))), g = new Float32Array(8192), t = new Float32Array(3); let m = 0, z = 0;
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 256; x++) { let o = 0; for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) { const X = (x + (i + .5) / q - 128) * k, Y = (y + (j + .5) / q - 16) * k; sample(im, cx + c * X - s * Y - .5, cy + s * X + c * Y - .5, t, 0); o += t[0] * .11 + t[1] * .59 + t[2] * .3 } m += g[y * 256 + x] = o / q / q }
+  m /= 8192; for (const e of g) z += (e - m) ** 2; z = Math.sqrt(z / 8192) + .02; for (let i = 0; i < 8192; i++) g[i] = (g[i] - m) / z; return g;
+}
+/* Sucht über dem Rahmen eine Zeile mit 8 bis 10 Ziffern. Mehrere Lagen müssen dasselbe ergeben. */
+function readNr(im, { a, b }, lcd) {
+  const votes = {}; let n = 0; const go = (v, t, z) => { const D = nrLine(strip(im, a, b, v, t, z)); if (D.length < 8 || D.length > 10) return 0; const p = D.map(d => d.p), s = p.reduce((x, y) => x + y, 0) / p.length * Math.min(...p), k = D.map(d => d.d).join(''); n++; const e = votes[k] ??= { s: 0, n: 0, D, top: 0 }; e.s += s; e.n++; if (s > e.top) { e.top = s; e.D = D; e.at = [v, t, z] } return s };
+  const from = lcd ? -.25 : -.29, to = lcd ? -.52 : -.5; for (let v = from; v >= to; v -= .03) go(v, 0, 1);
+  const lead = () => Object.values(votes).sort((x, y) => y.s - x.s)[0]; let e = lead();
+  if (!e) { for (let v = from; v >= to; v -= .06) for (const t of [-.05, .05]) go(v, t, 1); e = lead() } if (!e) return null;
+  for (const [dv, t, z] of [[0, .025, 1], [0, -.025, 1], [.01, 0, .92], [-.01, 0, .92], [0, 0, 1.1], [.015, .02, 1.05], [-.015, -.02, .96]]) go(e.at[0] + dv, e.at[1] + t, z);
+  // Am Rand fehlt leicht eine Ziffer: verkürzte Lesungen zählen für die vollständige
+  for (const [k, e] of Object.entries(votes)) for (const [q, f] of Object.entries(votes)) if (votes[k] && q.length === 9 && k.length === 8 && q.includes(k) && f.s > e.s * .2) { f.s += e.s * .8; f.n += e.n; delete votes[k] }
+  const [t, w] = Object.entries(votes).sort((x, y) => y[1].s - x[1].s)[0], sum = Object.values(votes).reduce((x, y) => x + y.s, 0);
+  return { t, p: w.s / sum * Math.min(1, .5 + w.n * .1) * Math.min(1, .3 + w.top) * (t.length === 9 ? 1 : .75), n: w.n };
+}
+/* Metrologie-Kennzeichnung, zum Beispiel CE [M21] 0102: Jahr der Eichung. Nur Zeilen, die mit einem plausiblen Jahr beginnen. */
+function readYear(im, { a, b }, now) {
+  const dx = (b.x - a.x) * .08, dy = (b.y - a.y) * .08, A = { x: a.x + dx, y: a.y + dy }, B = { x: b.x + dx, y: b.y + dy }, W = {}; let sum = 0;
+  for (let v = -.18; v >= -.3; v -= .015) for (const z of [1, .9]) { const D = nrLine(strip(im, A, B, v, 0, z)); if (D.length < 3 || D.length > 7 || D[0].p < .7 || D[1].p < .7) continue; const y = 2000 + D[0].d * 10 + D[1].d; if (y > now || y < now - 12 || y === 2020 && D.length < 6) continue; /* „20..“ kann auch eine Jahreszahl sein */ const s = D.length > 3 ? 2 : 1; W[y] = (W[y] || 0) + s; sum += s }
+  const [y, n] = Object.entries(W).sort((p, q) => q[1] - p[1])[0] || []; return n >= 3 && n / sum > .6 ? +y : null;
+}
+/* Kalt oder warm: blaue oder rote Flächen rund um das Zählwerk */
+function tone(im, { a, b }) {
+  const L = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, t = new Float32Array(3); let B = 0, R = 0, N = 0;
+  for (let v = -.5; v < .25; v += .015) for (let u = -.75; u < .95; u += .015) { if (Math.abs(v) < .13 && u > -.68 && u < .62 || v > .1 && u < .62) continue; const X = cx + (ux * u - uy * v) * L, Y = cy + (uy * u + ux * v) * L; if (X < 0 || Y < 0 || X >= im.width || Y >= im.height) continue; sample(im, X, Y, t, 0); const [bl, gr, rd] = t, mx = Math.max(bl, gr, rd), mn = Math.min(bl, gr, rd); N++; if (mx < .2 || mx - mn < mx * .45) continue; if (bl === mx && rd < bl * .6) B++; else if (rd === mx && gr < rd * .4 && bl < rd * .5) R++ }
+  B /= N || 1; R /= N || 1; return Math.max(B, R) < .008 ? { kind: null, B, R } : { kind: B > R ? 'kw' : 'ww', B, R };
+}
+/* Was ist auf dem Foto? Art, Gerätenummer und Lage der Anzeige */
+function identify(im, o) { const r = whatIs(im, o); if (r.lcd === false && r.at) r.year = readYear(im, r.at, o.now || new Date().getFullYear()); return r }
+function whatIs(im, { frame, n = 8, dec = 3, lcd, at }) {
+  if (at) { const nr = readNr(im, at, lcd); return { lcd, nr, at, kind: lcd ? 'hz' : tone(im, at).kind } }
+  let best = null; const D = lcd === false ? [] : displays(im, { x: 0, y: 0, w: im.width, h: im.height }, true); let wet = false;
+  for (const f of D) { const nr = readNr(im, f, true); if (nr && (!best || nr.p > best.nr.p)) best = { lcd: true, nr, kind: 'hz', at: f }; if (nr?.p > .8) { wet = !!tone(im, f).kind; if (!wet) return best; break } }
+  if (lcd !== true) { const r = readRoll(im, { n, dec }); if (r && r.score > .8 && r.digits.filter(d => d.d == null).length < 3) { const q = { a: r.a, b: r.b }, nr = readNr(im, q, false); if (!best || wet || !nr || nr.p >= best.nr.p) return { lcd: false, nr, kind: tone(im, q).kind, at: q } } }
+  if (!best && D[0]?.q > .72) best = { lcd: true, nr: null, kind: 'hz', at: D[0] };
+  if (!best && lcd !== false) for (const w of [.3, .22, .42]) { const f = frame || { a: { x: im.width * (.5 - w / 2), y: im.height / 2 }, b: { x: im.width * (.5 + w / 2), y: im.height / 2 } }, nr = readNr(im, f, true); if (nr?.p > .8) return { lcd: true, nr, kind: 'hz' }; if (frame) break }
+  return best || { lcd: null, nr: null, kind: null };
+}
+
+root.Reader = { readYear, loadNr, readNr, nrLine, tone, identify, lcdMark, lcdSlots, displays, loadModel, readRoll, readLcd, LCD };
 if (typeof WorkerGlobalScope !== 'undefined') {
   const ready = fetch('model.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadModel);
-  onmessage = async e => { const { id, im, lcd, ...o } = e.data; try { if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
+  let nrReady; const nrLoad = () => nrReady ??= fetch('nummer.bin').then(r => { if (!r.ok) throw Error('Modell fehlt'); return r.arrayBuffer() }).then(loadNr).catch(e => { nrReady = null; throw e });
+  onmessage = async e => { const { id, im, lcd, nr, ...o } = e.data; try { if (nr) { await nrLoad(); if (lcd !== true) await ready; postMessage({ id, r: identify(im, { lcd, ...o }) }); return } if (!lcd) await ready; postMessage({ id, r: lcd ? readLcd(im, o) : readRoll(im, o) }) } catch (x) { postMessage({ id, err: String(x.message || x) }) } };
 }
 if (typeof module !== 'undefined') module.exports = root.Reader;
 })(typeof self !== 'undefined' ? self : globalThis);
