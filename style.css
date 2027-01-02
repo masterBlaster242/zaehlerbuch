@@ -37,7 +37,7 @@ input,select,button{font:inherit;color:inherit}
 input,select{width:100%;min-height:46px;font-size:17px;border:1px solid var(--dim);border-radius:6px;background:var(--bg);padding:6px 10px}
 select{width:auto;max-width:100%}
 /* iOS macht Datumsfelder sonst breiter als ihren Platz */
-input[type=date]{-webkit-appearance:none;appearance:none;box-sizing:border-box;min-width:0;max-width:100%}input::-webkit-date-and-time-value{text-align:left}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;box-sizing:border-box;min-width:0;max-width:100%}input::-webkit-date-and-time-value{text-align:left}
 .m input.v{font:600 22px "Barlow Semi Condensed",sans-serif;text-align:right;font-variant-numeric:tabular-nums}
 .e{display:grid;grid-template-columns:minmax(0,1fr) 146px;gap:4px 14px;align-items:center}
 .e .res{grid-column:1/-1}.e .res:empty{display:none}
@@ -73,7 +73,7 @@ dialog{border:0;background:var(--bg);color:var(--ink);padding:0}dialog::backdrop
 #chk{flex-basis:100%;margin:0}#chk:empty{display:none}#side{padding:12px max(12px,3vw) 24px;display:grid;gap:8px;align-content:start}
 @media(min-width:900px) and (orientation:landscape){#rev{flex-direction:row}#photo{flex:1;height:auto}#side{width:400px;overflow:auto}#rev.nophoto{justify-content:center}}
 #stripbox{background:#000;border-radius:6px;overflow:hidden}#strip{display:block;width:100%}#digs{display:flex}#digs span{flex:1;text-align:center;font:600 24px/1.4 "Barlow Semi Condensed",sans-serif;background:var(--soft);color:var(--ink)}#digs .q{background:var(--flag)}
-.vrow{display:flex;gap:10px;align-items:center}.vrow input{flex:1;min-width:0}.vrow span{flex:none}.vrow input[type=date]{width:0}#val{font:600 28px "Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums;text-align:right}
+.vrow{display:flex;gap:10px;align-items:center}.vrow input{flex:1;min-width:0}.vrow span{flex:none}.vrow input[type=date],.vrow input[type=time]{width:0}#val{font:600 28px "Barlow Semi Condensed",sans-serif;font-variant-numeric:tabular-nums;text-align:right}
 #det{max-width:min(760px,94vw);border-radius:10px;padding:16px}#det img{width:100%;max-height:60dvh;object-fit:contain;background:#000;border-radius:6px;margin:10px 0}
 @media(max-width:600px){#photo{height:27dvh}#strip{max-height:92px;object-fit:contain}#side{gap:6px}#side{grid-template-columns:minmax(0,1fr);padding-bottom:0}#side .btns{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);margin-top:6px}#side .btns .p{flex:1}}
 .capbar select{flex:1}#asnew{justify-self:start}#nmsg{font-size:15px}#nmsg:empty{display:none}#neu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}#neu .all{grid-column:1/-1}#neu select{width:100%}#neu .q{background:var(--flag)}#nraum{display:grid;gap:6px}#nraum[hidden]{display:none}#nraum.q select{border:2px solid var(--act)}
